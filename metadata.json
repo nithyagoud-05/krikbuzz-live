@@ -1,0 +1,6 @@
+{
+  "name": "Krikbuzz Live",
+  "description": "Real-time cricket match centre with live WebSocket ball feed, predictions, leaderboard, moderated fan chat, Catch Me Up recaps, and grounded AI commentary.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
