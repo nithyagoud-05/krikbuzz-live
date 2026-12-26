@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, LogIn, MessageSquare, RotateCcw, Send, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Clock, LogIn, MessageSquare, RotateCcw, Send, ShieldAlert, X } from 'lucide-react';
 import type { ChatMessage } from '../../shared/cricket.ts';
 import fanCrowdStands from '../assets/images/fan_crowd_stands_1798267493528.jpg';
 import { apiFetch } from '../lib/api.ts';
@@ -34,11 +34,13 @@ export function ChatPanel({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<{
-    kind: 'err' | 'held' | 'rate';
+    kind: 'rejected' | 'held' | 'rate' | 'err';
     text: string;
+    detail?: string;
     retryText?: string;
   } | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -70,41 +72,56 @@ export function ChatPanel({
       };
 
       if (res.status === 422) {
+        setText((prev) => (prev.trim() ? prev : trimmed));
         setNotice({
-          kind: 'err',
-          text: `Blocked by moderation: ${data.error ?? 'Abusive content.'}`,
+          kind: 'rejected',
+          text: "Message rejected — it wasn't posted.",
+          detail: data.error ?? 'Please keep chat respectful and try editing your message.',
         });
+        inputRef.current?.focus();
         return;
       }
       if (res.status === 429) {
+        const waitSec =
+          typeof data.retryAfterSec === 'number' && data.retryAfterSec > 0
+            ? Math.ceil(data.retryAfterSec)
+            : null;
+        setText((prev) => (prev.trim() ? prev : trimmed));
         setNotice({
           kind: 'rate',
-          text: data.error ?? 'Rate limit reached (5 messages / 10 seconds).',
+          text: waitSec
+            ? `You're sending messages too fast. Please wait ${waitSec}s before retrying.`
+            : "You're sending messages too fast. Please wait a moment before retrying.",
           retryText: trimmed,
         });
         return;
       }
       if (res.status === 503 || data.held) {
+        setText((prev) => (prev.trim() ? prev : trimmed));
         setNotice({
           kind: 'held',
-          text: data.error ?? 'Moderation unavailable — message held. Please retry.',
+          text: "Chat moderation is temporarily unavailable. Your message hasn't been posted.",
           retryText: trimmed,
         });
         return;
       }
       if (!res.ok) {
+        setText((prev) => (prev.trim() ? prev : trimmed));
         setNotice({
           kind: 'err',
-          text: data.error ?? `Could not send message (${res.status}).`,
+          text: data.error ?? `Message couldn't be posted (${res.status}).`,
+          retryText: trimmed,
         });
         return;
       }
 
       setText('');
+      setNotice(null);
     } catch {
+      setText((prev) => (prev.trim() ? prev : trimmed));
       setNotice({
         kind: 'held',
-        text: 'Network issue sending message. Tap Retry.',
+        text: "Couldn't reach chat right now. Your message hasn't been posted.",
         retryText: trimmed,
       });
     } finally {
@@ -114,6 +131,7 @@ export function ChatPanel({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending) return;
     void sendText(text);
   };
 
@@ -242,34 +260,60 @@ export function ChatPanel({
 
       {notice && (
         <div
-          role={notice.kind === 'err' ? 'alert' : 'status'}
-          className={`mx-4 mb-3 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs sm:mx-6 ${
-            notice.kind === 'held'
-              ? 'border-amber-500/35 bg-amber-500/12 text-amber-100'
-              : notice.kind === 'rate'
-                ? 'border-sky-500/35 bg-sky-500/12 text-sky-100'
-                : 'border-rose-500/35 bg-rose-500/12 text-rose-100'
-          }`}
+          id="chat-status-notice"
+          role={notice.kind === 'rejected' || notice.kind === 'err' ? 'alert' : 'status'}
+          aria-live={notice.kind === 'rejected' || notice.kind === 'err' ? 'assertive' : 'polite'}
+          className="border-t border-white/[0.08] bg-[#0a1019] px-4 py-2.5 sm:px-6"
         >
-          <div className="flex items-start gap-2">
-            {notice.kind === 'held' ? (
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
-            ) : (
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            )}
-            <span>{notice.text}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              {notice.kind === 'held' ? (
+                <AlertTriangle
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#c6f135]"
+                  aria-hidden="true"
+                />
+              ) : notice.kind === 'rate' ? (
+                <Clock
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ShieldAlert
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0 text-xs leading-snug">
+                <span className="font-medium text-slate-100">{notice.text}</span>
+                {notice.detail && (
+                  <span className="mt-0.5 block text-[11px] text-slate-400">{notice.detail}</span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {notice.retryText && (
+                <button
+                  type="button"
+                  onClick={() => void sendText(text.trim() ? text : (notice.retryText ?? ''))}
+                  disabled={sending}
+                  aria-label="Retry sending message"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#c6f135]/40 bg-[#c6f135]/10 px-3 text-xs font-semibold text-[#d9f968] transition hover:border-[#c6f135]/70 hover:bg-[#c6f135]/18 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss notice"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          {notice.retryText && (
-            <button
-              type="button"
-              onClick={() => void sendText(notice.retryText ?? '')}
-              disabled={sending}
-              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-current/35 px-2.5 font-semibold transition hover:bg-white/10"
-            >
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              Retry
-            </button>
-          )}
         </div>
       )}
 
@@ -278,9 +322,11 @@ export function ChatPanel({
         className="flex items-center gap-2.5 border-t border-white/[0.09] bg-[#080c13] p-3.5 sm:px-6 sm:py-4"
       >
         <input
+          ref={inputRef}
           type="text"
           maxLength={300}
           aria-label="Chat message"
+          aria-describedby={notice ? 'chat-status-notice' : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={token ? 'React to the match...' : 'Sign in to join the stadium chat'}
