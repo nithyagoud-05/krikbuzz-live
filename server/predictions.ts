@@ -1,18 +1,21 @@
 import type {
   BallDoc,
   LeaderboardEntry,
+  NextPredictionTarget,
   OverStatusItem,
   PredictionBucket,
   PredictionSummary,
 } from '../shared/cricket.ts';
 import {
   buildScorecard,
+  getNextPermittedPredictionTarget,
   getOverBucket,
   rankLeaderboardRows,
   scorePredictionBucket,
 } from '../shared/cricket.ts';
 import { getCollections, withTransaction } from './db.ts';
 import type { Collections, PredictionDoc } from './db.ts';
+import { env } from './env.ts';
 
 export class PredictionError extends Error {
   status: number;
@@ -26,6 +29,7 @@ export class PredictionError extends Error {
 export interface SubmitPredictionInput {
   matchId: string;
   userId: string;
+  runId?: string;
   innings: 1 | 2;
   over: number;
   bucket: PredictionBucket;
@@ -69,6 +73,13 @@ export async function submitPrediction(input: SubmitPredictionInput): Promise<Pr
       }
 
       const sim = match.simState;
+      if (input.runId && input.runId !== sim.runId) {
+        throw new PredictionError(
+          409,
+          'This match moved to a new run. Refresh and predict the next upcoming over.',
+        );
+      }
+
       if (sim.status === 'completed') {
         throw new PredictionError(
           409,
@@ -80,20 +91,53 @@ export async function submitPrediction(input: SubmitPredictionInput): Promise<Pr
         throw new PredictionError(409, `Innings ${input.innings} has already concluded.`);
       }
 
-      // Guard against predicting an over that already has deliveries (including wide/no-ball).
-      const startedBall = await balls.findOne(
-        {
-          matchId: input.matchId,
-          runId: sim.runId,
-          innings: input.innings,
-          over: input.over,
-        },
-        { projection: { _id: 1 }, session },
-      );
-      if (startedBall) {
+      const [runBallOvers, lockedOvers] = await Promise.all([
+        balls
+          .find(
+            { matchId: input.matchId, runId: sim.runId },
+            { projection: { innings: 1, over: 1, _id: 0 }, session },
+          )
+          .toArray(),
+        overs
+          .find(
+            { matchId: input.matchId, runId: sim.runId, status: { $in: ['locked', 'scored'] } },
+            { projection: { innings: 1, over: 1, _id: 0 }, session },
+          )
+          .toArray(),
+      ]);
+
+      const blockedKeys = new Set<string>();
+      for (const b of runBallOvers) blockedKeys.add(`${b.innings}:${b.over}`);
+      for (const ov of lockedOvers) blockedKeys.add(`${ov.innings}:${ov.over}`);
+
+      if (blockedKeys.has(`${input.innings}:${input.over}`)) {
         throw new PredictionError(
           409,
           `Over ${input.over} (Innings ${input.innings}) is already locked.`,
+        );
+      }
+
+      const nextPermitted = getNextPermittedPredictionTarget(
+        {
+          status: sim.status,
+          innings: sim.innings,
+          legalBallsInInnings: sim.legalBallsInInnings,
+          maxOvers: match.maxOvers,
+        },
+        blockedKeys,
+      );
+
+      if (!nextPermitted) {
+        throw new PredictionError(
+          409,
+          'No upcoming over is currently open for predictions in this run.',
+        );
+      }
+
+      if (input.innings !== nextPermitted.innings || input.over !== nextPermitted.over) {
+        throw new PredictionError(
+          409,
+          `Predictions are only accepted for the next upcoming over (Innings ${nextPermitted.innings}, Over ${nextPermitted.over}).`,
         );
       }
 
@@ -391,14 +435,14 @@ export async function recoverUnscoredOvers(matchId: string): Promise<RecoveryRes
   return recoverUnscoredOversWithCollections(getCollections(), matchId);
 }
 
-/**
- * Aggregates leaderboard strictly from scored prediction records.
- * Never exposes email or passwordHash.
- */
-export async function getMatchLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
-  const { predictions, users } = getCollections();
+export async function getMatchLeaderboardWithCollections(
+  cols: Pick<Collections, 'predictions' | 'users'>,
+  matchId: string,
+  options?: { excludeTestAccounts?: boolean },
+): Promise<LeaderboardEntry[]> {
+  const excludeTestAccounts = options?.excludeTestAccounts ?? env.nodeEnv === 'production';
 
-  const aggregated = await predictions
+  const aggregated = await cols.predictions
     .aggregate<{
       _id: string;
       points: number;
@@ -406,9 +450,24 @@ export async function getMatchLeaderboard(matchId: string): Promise<LeaderboardE
       scoredCount: number;
     }>([
       { $match: { matchId, points: { $ne: null } } },
+      // Defensive per-(userId, runId, innings, over) dedup so duplicate records cannot inflate standings
+      // even if a legacy database lacked uniq_prediction_user_over.
+      { $sort: { scoredAt: -1, createdAt: -1 } },
       {
         $group: {
-          _id: '$userId',
+          _id: {
+            userId: '$userId',
+            runId: '$runId',
+            innings: '$innings',
+            over: '$over',
+          },
+          points: { $first: '$points' },
+          exactHit: { $first: '$exactHit' },
+        },
+      },
+      {
+        $group: {
+          _id: '$_id.userId',
           points: { $sum: '$points' },
           exactHits: { $sum: { $cond: ['$exactHit', 1, 0] } },
           scoredCount: { $sum: 1 },
@@ -422,20 +481,42 @@ export async function getMatchLeaderboard(matchId: string): Promise<LeaderboardE
   }
 
   const userIds = aggregated.map((row) => row._id);
-  const userDocs = await users
-    .find({ id: { $in: userIds } }, { projection: { id: 1, name: 1, _id: 0 } })
+  const userDocs = await cols.users
+    .find(
+      { id: { $in: userIds } },
+      { projection: { id: 1, name: 1, isTestAccount: 1, _id: 0 } },
+    )
     .toArray();
-  const nameById = new Map<string, string>(userDocs.map((u) => [u.id, u.name]));
+  const userById = new Map(userDocs.map((u) => [u.id, u]));
 
-  const rows = aggregated.map((row) => ({
-    userId: row._id,
-    name: nameById.get(row._id) ?? 'Fan',
-    points: row.points,
-    exactHits: row.exactHits,
-    scoredCount: row.scoredCount,
-  }));
+  const rows: Omit<LeaderboardEntry, 'rank'>[] = [];
+  for (const row of aggregated) {
+    const userDoc = userById.get(row._id);
+    if (excludeTestAccounts && userDoc?.isTestAccount === true) {
+      continue;
+    }
+    rows.push({
+      userId: row._id,
+      name: userDoc?.name ?? 'Fan',
+      points: row.points,
+      exactHits: row.exactHits,
+      scoredCount: row.scoredCount,
+    });
+  }
+
+  if (rows.length === 0) {
+    return [];
+  }
 
   return rankLeaderboardRows(rows);
+}
+
+/**
+ * Aggregates leaderboard strictly from scored prediction records.
+ * Never exposes email or passwordHash.
+ */
+export async function getMatchLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
+  return getMatchLeaderboardWithCollections(getCollections(), matchId);
 }
 
 export async function getUserPredictions(
@@ -461,9 +542,10 @@ export async function getMatchOverStatuses(matchId: string): Promise<{
   maxOvers: number;
   currentInnings: 1 | 2;
   matchStatus: 'live' | 'innings_break' | 'completed';
+  nextPermittedOver: NextPredictionTarget | null;
   overs: OverStatusItem[];
 } | null> {
-  const { matches, overs } = getCollections();
+  const { matches, overs, balls } = getCollections();
   const match = await matches.findOne(
     { id: matchId },
     { projection: { maxOvers: 1, simState: 1 } },
@@ -471,10 +553,33 @@ export async function getMatchOverStatuses(matchId: string): Promise<{
   if (!match) return null;
 
   const runId = match.simState.runId;
-  const docs = await overs
-    .find({ matchId, runId }, { projection: { _id: 0 } })
-    .sort({ innings: 1, over: 1 })
-    .toArray();
+  const [docs, runBallOvers] = await Promise.all([
+    overs
+      .find({ matchId, runId }, { projection: { _id: 0 } })
+      .sort({ innings: 1, over: 1 })
+      .toArray(),
+    balls
+      .find({ matchId, runId }, { projection: { innings: 1, over: 1, _id: 0 } })
+      .toArray(),
+  ]);
+
+  const blockedKeys = new Set<string>();
+  for (const b of runBallOvers) blockedKeys.add(`${b.innings}:${b.over}`);
+  for (const d of docs) {
+    if (d.status === 'locked' || d.status === 'scored') {
+      blockedKeys.add(`${d.innings}:${d.over}`);
+    }
+  }
+
+  const nextPermittedOver = getNextPermittedPredictionTarget(
+    {
+      status: match.simState.status,
+      innings: match.simState.innings,
+      legalBallsInInnings: match.simState.legalBallsInInnings,
+      maxOvers: match.maxOvers,
+    },
+    blockedKeys,
+  );
 
   const items: OverStatusItem[] = docs.map((d) => ({
     runId: d.runId,
@@ -490,6 +595,7 @@ export async function getMatchOverStatuses(matchId: string): Promise<{
     maxOvers: match.maxOvers,
     currentInnings: match.simState.innings,
     matchStatus: match.simState.status,
+    nextPermittedOver,
     overs: items,
   };
 }

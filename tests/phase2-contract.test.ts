@@ -28,7 +28,21 @@ test('Predictions and chat require Bearer authentication', async () => {
   assert.equal(chat.status, 401);
 });
 
+function isLocalBaseUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
 test('Double predictions, late lock, chat 6th-message 429, abusive 422, and leaderboard (requires MongoDB)', async (t) => {
+  if (!isLocalBaseUrl(BASE_URL) && process.env.ALLOW_CONTRACT_WRITES !== 'true') {
+    t.skip(`Refusing to create synthetic test accounts/predictions on non-local target (${BASE_URL}). Set ALLOW_CONTRACT_WRITES=true to override.`);
+    return;
+  }
+
   const sys = await requestJson('/api/system/status');
   if (sys.body.db !== 'connected') {
     t.skip(`MongoDB not connected (state=${String(sys.body.db)}); configure MONGODB_URI to run Phase 2 DB contract tests.`);
@@ -49,38 +63,41 @@ test('Double predictions, late lock, chat 6th-message 429, abusive 422, and lead
     Authorization: `Bearer ${token}`,
   };
 
-  // Pick an unstarted open over from the active run (waiting briefly if all overs in the current run are locked/scored)
-  let targetOver: { innings: number; over: number } | null = null;
+  // Pick the authoritative next permitted upcoming over from the active run.
+  let targetOver: { innings: number; over: number; runId: string } | null = null;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const oversRes = await requestJson('/api/matches/demo/overs');
     assert.equal(oversRes.status, 200);
-    const maxOvers = Number(oversRes.body.maxOvers ?? 5);
-    const currentInnings = Number(oversRes.body.currentInnings ?? 1);
-    const lockedSet = new Set(
-      ((oversRes.body.overs as Array<{ innings: number; over: number; status: string }>) ?? [])
-        .filter((o) => o.status === 'locked' || o.status === 'scored')
-        .map((o) => `${o.innings}:${o.over}`),
-    );
-    outer: for (let inn = currentInnings; inn <= 2; inn += 1) {
-      for (let ov = maxOvers; ov >= 1; ov -= 1) {
-        if (!lockedSet.has(`${inn}:${ov}`)) {
-          targetOver = { innings: inn, over: ov };
-          break outer;
-        }
-      }
+    const next = oversRes.body.nextPermittedOver as { innings: number; over: number } | null | undefined;
+    const runId = typeof oversRes.body.runId === 'string' ? oversRes.body.runId : '';
+    if (next && runId) {
+      targetOver = { innings: next.innings, over: next.over, runId };
+      break;
     }
-    if (targetOver) break;
     await new Promise((r) => setTimeout(r, 1500));
   }
-  assert.ok(targetOver, 'Expected at least one open over in the active demo match run');
+  assert.ok(targetOver, 'Expected an open nextPermittedOver in the active demo match run');
 
-  const payload = JSON.stringify({ innings: targetOver.innings, over: targetOver.over, bucket: '6-10' });
+  const payload = JSON.stringify({
+    runId: targetOver.runId,
+    innings: targetOver.innings,
+    over: targetOver.over,
+    bucket: '6-10',
+  });
   const [r1, r2] = await Promise.all([
     requestJson('/api/matches/demo/predictions', { method: 'POST', headers: authHeaders, body: payload }),
     requestJson('/api/matches/demo/predictions', { method: 'POST', headers: authHeaders, body: payload }),
   ]);
   const statuses = [r1.status, r2.status].sort((a, b) => a - b);
   assert.deepEqual(statuses, [201, 409], `Expected one 201 and one 409, got ${statuses.join(', ')}`);
+
+  // Stale runId must be rejected with 409
+  const stale = await requestJson('/api/matches/demo/predictions', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ runId: 'stale-run-id-000', innings: targetOver.innings, over: targetOver.over, bucket: '0-5' }),
+  });
+  assert.equal(stale.status, 409);
 
   // Late submission on locked/started over (Innings 1, Over 1 if balls already exist)
   const ballsRes = await requestJson('/api/matches/demo/balls?since=0');

@@ -36,7 +36,21 @@ test('POST /api/matches/demo/simulate rejects missing and malformed Bearer token
   assert.equal(malformed.status, 401);
 });
 
+function isLocalBaseUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
 test('Auth RBAC, balls contract, and 50-client WS reconnect (runs when MongoDB is connected)', async (t) => {
+  if (!isLocalBaseUrl(BASE_URL) && process.env.ALLOW_CONTRACT_WRITES !== 'true') {
+    t.skip(`Refusing to create synthetic users on non-local target (${BASE_URL}). Set ALLOW_CONTRACT_WRITES=true to override.`);
+    return;
+  }
+
   const sys = await getJson('/api/system/status');
   if (sys.body.db !== 'connected') {
     t.skip(`MongoDB not connected (state=${String(sys.body.db)}); configure MONGODB_URI to run DB/WS contract tests.`);

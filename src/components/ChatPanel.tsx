@@ -114,10 +114,15 @@ export function ChatPanel({
         return;
       }
       if (res.status === 503 || data.held) {
+        const waitSec =
+          typeof data.retryAfterSec === 'number' && data.retryAfterSec > 0
+            ? Math.ceil(data.retryAfterSec)
+            : null;
         setText((prev) => (prev.trim() ? prev : trimmed));
         setNotice({
           kind: 'held',
           text: "Chat moderation is temporarily unavailable. Your message hasn't been posted.",
+          ...(waitSec ? { detail: `Suggested retry wait: ~${waitSec}s.` } : {}),
           retryText: trimmed,
         });
         return;
@@ -154,35 +159,35 @@ export function ChatPanel({
 
   if (!dbReady) {
     return (
-      <div className="py-16 text-center text-sm text-slate-400">
+      <div className="rounded-2xl border border-[#e3e6e0] bg-white px-6 py-16 text-center text-sm text-[#4b5563]">
         The live fan zone opens once the match database is connected.
       </div>
     );
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b111c]">
-      {/* Visible Stadium Crowd Fan-Zone Banner */}
-      <div className="relative h-28 overflow-hidden border-b border-white/[0.09] sm:h-36">
+    <section className="overflow-hidden rounded-2xl border border-[#e3e6e0] bg-white shadow-xs">
+      {/* Stadium Crowd Banner */}
+      <div className="relative h-28 overflow-hidden bg-[#0b1220] sm:h-36">
         <ResilientPhoto
           src={fanCrowdStands}
           alt="Packed cricket stadium stands glowing under floodlights"
-          className="h-full w-full object-cover object-[50%_62%] opacity-75"
+          className="h-full w-full object-cover object-[50%_62%] opacity-80"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b111c] via-[#0b111c]/45 to-[#080c13]/40"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b1220]/90 via-[#0b1220]/45 to-[#0b1220]/20"
         />
         <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 px-5 pb-4 sm:px-6">
           <div>
-            <h3 className="font-display text-2xl font-extrabold tracking-wide text-white sm:text-3xl">
+            <h2 className="font-display text-3xl font-extrabold tracking-wide text-white sm:text-4xl">
               Stadium Fan Zone
-            </h3>
-            <p className="text-xs text-slate-200">Moderated · 5 messages every 10 seconds</p>
+            </h2>
+            <p className="text-xs text-slate-200">Moderated live · 5 messages every 10 seconds</p>
           </div>
           {!isAuthenticated &&
             (authStatus === 'checking' ? (
-              <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-[#080c13]/70 px-3.5 text-xs font-medium text-slate-200">
+              <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/25 bg-[#0b1220]/70 px-3.5 text-xs font-medium text-white backdrop-blur-sm">
                 <RotateCcw className="h-3.5 w-3.5 animate-spin text-[#c6f135]" aria-hidden="true" />
                 Checking session...
               </span>
@@ -191,7 +196,7 @@ export function ChatPanel({
                 type="button"
                 onClick={onRetrySession}
                 title={authRestoreError ?? undefined}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/15 px-3.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-400/25"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-300/60 bg-amber-500/20 px-3.5 text-xs font-semibold text-amber-100 backdrop-blur-sm transition hover:bg-amber-500/30"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 Retry session
@@ -200,7 +205,7 @@ export function ChatPanel({
               <button
                 type="button"
                 onClick={onRequestSignIn}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#080c13] transition hover:bg-[#d6f85c]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#0e1520] transition hover:bg-[#b8e61e]"
               >
                 <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
                 Sign in to chat
@@ -209,86 +214,72 @@ export function ChatPanel({
         </div>
       </div>
 
-      {/* Atmosphere-Layered Discussion Feed */}
-      <div className="relative">
-        <ResilientPhoto
-          src={fanCrowdStands}
-          alt=""
-          ariaHidden
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom opacity-[0.14] select-none"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0b111c]/92 via-[#0b111c]/82 to-[#080c13]/94"
-        />
-        <div
-          role="log"
-          aria-live="polite"
-          aria-label="Fan chat messages"
-          className="relative h-[400px] space-y-4 overflow-y-auto px-4 py-5 sm:px-6"
-        >
-          {loading ? (
-            <div className="space-y-3 py-4">
-              <div className="h-11 w-2/3 rounded-xl bg-white/[0.06] animate-skeleton" />
-              <div className="ml-auto h-11 w-1/2 rounded-xl bg-white/[0.05] animate-skeleton" />
-              <div className="h-11 w-3/4 rounded-xl bg-white/[0.06] animate-skeleton" />
-            </div>
-          ) : messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-              <MessageSquare className="h-7 w-7 text-slate-500" aria-hidden="true" />
-              <p className="text-base font-semibold text-white">Quiet stands so far</p>
-              <p className="text-xs text-slate-400">Kick off the match conversation below.</p>
-            </div>
-          ) : (
-            messages.map((msg) => {
-              const isMe = currentUserId !== null && msg.userId === currentUserId;
-              const timeLabel = new Date(msg.createdAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              });
-              return (
-                <div
-                  key={msg.id}
-                  className={`animate-ball-arrive flex items-end gap-2.5 ${
-                    isMe ? 'justify-end' : 'justify-start'
-                  }`}
-                >
-                  {!isMe && (
-                    <div
-                      aria-hidden="true"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#0f1622] font-display text-xs font-bold text-slate-100"
-                    >
-                      {initials(msg.userName)}
-                    </div>
-                  )}
-
-                  <div className={`flex min-w-0 max-w-[82%] flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                    <div className="mb-1 flex items-baseline gap-2 text-[11px]">
-                      <span
-                        className={`font-semibold ${isMe ? 'text-[#c6f135]' : 'text-slate-200'}`}
-                      >
-                        {msg.userName}
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                        {timeLabel}
-                      </span>
-                    </div>
-                    <p
-                      className={`break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                        isMe
-                          ? 'rounded-br-sm border border-[#c6f135]/35 bg-[#c6f135]/18 text-[#f7fcef]'
-                          : 'rounded-bl-sm border border-white/10 bg-[#0f1622]/95 text-slate-100'
-                      }`}
-                    >
-                      {msg.text}
-                    </p>
+      {/* Crisp Light Discussion Feed */}
+      <div
+        role="log"
+        aria-live="polite"
+        aria-label="Fan chat messages"
+        className="h-[360px] space-y-4 overflow-y-auto bg-[#fafbf9] px-4 py-5 sm:h-[400px] sm:px-6"
+      >
+        {loading ? (
+          <div className="space-y-3 py-4">
+            <div className="h-11 w-2/3 rounded-xl bg-[#ecefe8] animate-skeleton" />
+            <div className="ml-auto h-11 w-1/2 rounded-xl bg-[#ecefe8] animate-skeleton" />
+            <div className="h-11 w-3/4 rounded-xl bg-[#ecefe8] animate-skeleton" />
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <MessageSquare className="h-7 w-7 text-[#94a3b8]" aria-hidden="true" />
+            <p className="text-base font-semibold text-[#0e1520]">Quiet stands so far</p>
+            <p className="text-xs text-[#64748b]">Kick off the match conversation below.</p>
+          </div>
+        ) : (
+          messages.map((msg) => {
+            const isMe = currentUserId !== null && msg.userId === currentUserId;
+            const timeLabel = new Date(msg.createdAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+            return (
+              <div
+                key={msg.id}
+                className={`animate-ball-arrive flex items-end gap-2.5 ${
+                  isMe ? 'justify-end' : 'justify-start'
+                }`}
+              >
+                {!isMe && (
+                  <div
+                    aria-hidden="true"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e3e6e0] bg-[#ecefe8] font-display text-xs font-bold text-[#0e1520]"
+                  >
+                    {initials(msg.userName)}
                   </div>
+                )}
+
+                <div className={`flex min-w-0 max-w-[82%] flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                  <div className="mb-1 flex items-baseline gap-2 text-xs">
+                    <span className={`font-semibold ${isMe ? 'text-[#3f6212]' : 'text-[#0e1520]'}`}>
+                      {msg.userName}
+                    </span>
+                    <span className="font-mono text-xs text-[#64748b] tabular-nums">
+                      {timeLabel}
+                    </span>
+                  </div>
+                  <p
+                    className={`break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                      isMe
+                        ? 'rounded-br-sm border border-[#3f6212]/25 bg-[#f4fbe0] text-[#0e1520]'
+                        : 'rounded-bl-sm border border-[#e3e6e0] bg-white text-[#0e1520] shadow-xs'
+                    }`}
+                  >
+                    {msg.text}
+                  </p>
                 </div>
-              );
-            })
-          )}
-          <div ref={listEndRef} />
-        </div>
+              </div>
+            );
+          })
+        )}
+        <div ref={listEndRef} />
       </div>
 
       {notice && (
@@ -296,30 +287,30 @@ export function ChatPanel({
           id="chat-status-notice"
           role={notice.kind === 'rejected' || notice.kind === 'err' ? 'alert' : 'status'}
           aria-live={notice.kind === 'rejected' || notice.kind === 'err' ? 'assertive' : 'polite'}
-          className="border-t border-white/[0.08] bg-[#0a1019] px-4 py-2.5 sm:px-6"
+          className="border-t border-[#e3e6e0] bg-[#f6f7f4] px-4 py-3 sm:px-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex min-w-0 flex-1 items-start gap-2">
               {notice.kind === 'held' ? (
                 <AlertTriangle
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#c6f135]"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]"
                   aria-hidden="true"
                 />
               ) : notice.kind === 'rate' ? (
                 <Clock
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]"
                   aria-hidden="true"
                 />
               ) : (
                 <ShieldAlert
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-rose-700"
                   aria-hidden="true"
                 />
               )}
               <div className="min-w-0 text-xs leading-snug">
-                <span className="font-medium text-slate-100">{notice.text}</span>
+                <span className="font-semibold text-[#0e1520]">{notice.text}</span>
                 {notice.detail && (
-                  <span className="mt-0.5 block text-[11px] text-slate-400">{notice.detail}</span>
+                  <span className="mt-0.5 block text-xs text-[#4b5563]">{notice.detail}</span>
                 )}
               </div>
             </div>
@@ -331,9 +322,9 @@ export function ChatPanel({
                   onClick={() => void sendText(text.trim() ? text : (notice.retryText ?? ''))}
                   disabled={sending}
                   aria-label="Retry sending message"
-                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#c6f135]/40 bg-[#c6f135]/10 px-3 text-xs font-semibold text-[#d9f968] transition hover:border-[#c6f135]/70 hover:bg-[#c6f135]/18 disabled:opacity-50"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3f6212]/35 bg-[#f4fbe0] px-3 text-xs font-bold text-[#3f6212] transition hover:bg-[#c6f135]/40 disabled:opacity-50"
                 >
-                  <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Retry
                 </button>
               )}
@@ -341,9 +332,9 @@ export function ChatPanel({
                 type="button"
                 onClick={() => setNotice(null)}
                 aria-label="Dismiss notice"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#64748b] transition hover:bg-[#e3e6e0] hover:text-[#0e1520]"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -352,7 +343,7 @@ export function ChatPanel({
 
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2.5 border-t border-white/[0.09] bg-[#080c13] p-3.5 sm:px-6 sm:py-4"
+        className="flex items-center gap-2.5 border-t border-[#e3e6e0] bg-white p-3.5 sm:px-6 sm:py-4"
       >
         <input
           ref={inputRef}
@@ -372,13 +363,13 @@ export function ChatPanel({
                   : 'Sign in to join the stadium chat'
           }
           disabled={!isAuthenticated || sending}
-          className="min-h-[46px] min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0f1622] px-4 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none disabled:opacity-50"
+          className="min-h-[46px] min-w-0 flex-1 rounded-xl border border-[#d6dbd2] bg-[#f6f7f4] px-4 text-sm text-[#0e1520] placeholder-[#64748b] transition focus:border-[#3f6212] focus:bg-white focus:outline-none disabled:opacity-60"
         />
         <button
           type="submit"
           disabled={!isAuthenticated || sending || !text.trim()}
           aria-label="Send message"
-          className="inline-flex min-h-[46px] min-w-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#c6f135] px-5 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.98] disabled:bg-white/[0.08] disabled:text-slate-500"
+          className="inline-flex min-h-[46px] min-w-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#c6f135] px-5 text-sm font-bold text-[#0e1520] transition hover:bg-[#b8e61e] active:scale-[0.98] disabled:bg-[#ecefe8] disabled:text-[#64748b]"
         >
           <Send className="h-4 w-4" aria-hidden="true" />
           <span className="hidden sm:inline">Send</span>

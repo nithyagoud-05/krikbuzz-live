@@ -12,6 +12,7 @@ export interface UserDoc {
   passwordHash: string;
   role: UserRole;
   tokenVersion?: number;
+  isTestAccount?: boolean;
   createdAt: string;
 }
 

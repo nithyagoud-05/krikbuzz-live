@@ -5,18 +5,22 @@
   --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-canvas: #080c13;
-  --color-surface: #0f1622;
-  --color-surface-elevated: #141d2b;
-  --color-surface-inset: #0a1019;
+  --color-canvas: #f6f7f4;
+  --color-surface: #ffffff;
+  --color-surface-muted: #ecefe8;
+  --color-hairline: #e3e6e0;
+  --color-ink: #0e1520;
+  --color-ink-muted: #4b5563;
+  --color-navy: #0b1220;
   --color-lime-accent: #c6f135;
-  --color-lime-soft: #b3dc26;
+  --color-lime-hover: #b8e61e;
+  --color-lime-ink: #3f6212;
 }
 
 @layer base {
   html {
-    background-color: #080c13;
-    color: #f4f7fb;
+    background-color: #f6f7f4;
+    color: #0e1520;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
@@ -25,12 +29,8 @@
 
   body {
     min-height: 100vh;
-    background-color: #080c13;
-    background-image:
-      radial-gradient(ellipse 85% 40% at 50% -8%, rgba(198, 241, 53, 0.045), transparent 60%),
-      radial-gradient(ellipse 50% 35% at 88% 8%, rgba(56, 189, 248, 0.03), transparent 55%);
-    background-attachment: fixed;
-    color: #f4f7fb;
+    background-color: #f6f7f4;
+    color: #0e1520;
     overflow-x: hidden;
   }
 
@@ -47,23 +47,23 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid #c6f135;
+    outline: 2px solid #3f6212;
     outline-offset: 2px;
   }
 
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(14, 21, 32, 0.18);
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.24);
+    background: rgba(14, 21, 32, 0.32);
   }
 }
 
@@ -75,28 +75,28 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Broadcast surfaces — used sparingly where subtle containment aids scanning */
+/* Crisp light editorial surfaces */
 .kb-surface {
-  background-color: #0f1622;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: #ffffff;
+  border: 1px solid #e3e6e0;
 }
 
-.kb-surface-inset {
-  background-color: #0a1019;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+.kb-surface-muted {
+  background-color: #ecefe8;
+  border: 1px solid #e3e6e0;
 }
 
-.kb-glass {
-  background-color: rgba(8, 12, 19, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+/* Selective broadcast navy surface for the live scoreboard hero & sticky strip */
+.kb-navy-surface {
+  background-color: #0b1220;
+  color: #f8fafc;
 }
 
 /* Compositor-only broadcast animations */
 @keyframes scoreTick {
   0% {
-    opacity: 0.7;
-    transform: translateY(-5px) scale(1.025);
+    opacity: 0.72;
+    transform: translateY(-4px) scale(1.02);
   }
   100% {
     opacity: 1;
@@ -126,6 +126,28 @@
   }
 }
 
+@keyframes sheetSlideUp {
+  0% {
+    opacity: 0.6;
+    transform: translateY(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dialogScaleIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes fadeIn {
   0% {
     opacity: 0;
@@ -142,24 +164,24 @@
   }
   50% {
     opacity: 0.4;
-    transform: scale(0.9);
+    transform: scale(0.88);
   }
 }
 
 @keyframes skeletonShimmer {
   0% {
-    opacity: 0.4;
+    opacity: 0.45;
   }
   50% {
-    opacity: 0.85;
+    opacity: 0.9;
   }
   100% {
-    opacity: 0.4;
+    opacity: 0.45;
   }
 }
 
 .animate-score-tick {
-  animation: scoreTick 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: scoreTick 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-ball-arrive {
@@ -168,6 +190,14 @@
 
 .animate-drawer-in {
   animation: drawerSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-dialog-in {
+  animation: dialogScaleIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-fade-in {

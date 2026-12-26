@@ -58,6 +58,7 @@ const loginSchema = z.object({
 });
 
 const predictionSchema = z.object({
+  runId: z.string().trim().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Invalid runId').optional(),
   innings: z.union([z.literal(1), z.literal(2)]),
   over: z.number().int().min(1).max(50),
   bucket: z.enum(['0-5', '6-10', '11+']),
@@ -521,6 +522,7 @@ export function createApiRouter(): express.Router {
         const prediction = await submitPrediction({
           matchId,
           userId,
+          runId: parsed.data.runId,
           innings: parsed.data.innings,
           over: parsed.data.over,
           bucket: parsed.data.bucket,

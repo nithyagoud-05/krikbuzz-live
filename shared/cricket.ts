@@ -398,18 +398,84 @@ export function scorePredictionBucket(
 }
 
 /**
- * Deterministic leaderboard ranking: points DESC, exactHits DESC, userId ASC.
+ * Deterministic standard competition ranking ("1224"):
+ * Sorts by points DESC, exactHits DESC, userId ASC (deterministic display order),
+ * and assigns the same rank to entries tied on all ranking criteria (points, exactHits).
  */
 export function rankLeaderboardRows(
   rows: readonly Omit<LeaderboardEntry, 'rank'>[],
 ): LeaderboardEntry[] {
-  return [...rows]
-    .sort((a, b) => {
-      if (b.points !== a.points) return b.points - a.points;
-      if (b.exactHits !== a.exactHits) return b.exactHits - a.exactHits;
-      return a.userId.localeCompare(b.userId);
-    })
-    .map((row, idx) => ({ ...row, rank: idx + 1 }));
+  const sorted = [...rows].sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.exactHits !== a.exactHits) return b.exactHits - a.exactHits;
+    return a.userId.localeCompare(b.userId);
+  });
+
+  const ranked: LeaderboardEntry[] = [];
+  for (let idx = 0; idx < sorted.length; idx += 1) {
+    const row = sorted[idx];
+    const prev = idx > 0 ? ranked[idx - 1] : null;
+    const rank =
+      prev && prev.points === row.points && prev.exactHits === row.exactHits
+        ? prev.rank
+        : idx + 1;
+    ranked.push({ ...row, rank });
+  }
+  return ranked;
+}
+
+export interface NextPredictionTarget {
+  innings: 1 | 2;
+  over: number;
+}
+
+/**
+ * Pure rule determining the single next permitted upcoming over for prediction locking.
+ * - Completed match -> null
+ * - Innings break -> Innings 2, Over 1 (if not already started/locked)
+ * - Live match -> current over if unstarted/unlocked; otherwise strictly the very next over
+ *   (or Innings 2, Over 1 when the final over of Innings 1 has already started).
+ */
+export function getNextPermittedPredictionTarget(
+  state: {
+    status: 'live' | 'innings_break' | 'completed';
+    innings: 1 | 2;
+    legalBallsInInnings: number;
+    maxOvers: number;
+  },
+  blockedOverKeys: ReadonlySet<string>,
+): NextPredictionTarget | null {
+  if (state.status === 'completed') {
+    return null;
+  }
+  if (state.status === 'innings_break') {
+    return blockedOverKeys.has('2:1') ? null : { innings: 2, over: 1 };
+  }
+
+  const currentOver = Math.floor(Math.max(0, state.legalBallsInInnings) / 6) + 1;
+  if (currentOver > state.maxOvers) {
+    if (state.innings === 1 && !blockedOverKeys.has('2:1')) {
+      return { innings: 2, over: 1 };
+    }
+    return null;
+  }
+
+  if (!blockedOverKeys.has(`${state.innings}:${currentOver}`)) {
+    return { innings: state.innings, over: currentOver };
+  }
+
+  if (currentOver < state.maxOvers) {
+    const nextOver = currentOver + 1;
+    return blockedOverKeys.has(`${state.innings}:${nextOver}`)
+      ? null
+      : { innings: state.innings, over: nextOver };
+  }
+
+  if (state.innings === 1 && !blockedOverKeys.has('2:1')) {
+    return { innings: 2, over: 1 };
+  }
+
+  return null;
 }
 
 /**

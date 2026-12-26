@@ -90,25 +90,25 @@ export function AccountDrawer({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-[2px]"
+        className="animate-fade-in fixed inset-0 bg-[#0b1220]/55 backdrop-blur-[2px]"
       />
 
-      <div className="animate-drawer-in relative z-10 flex h-full w-full max-w-sm flex-col border-l border-white/10 bg-[#0d1420] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
-          <h2 className="font-display text-2xl font-bold tracking-wide text-white">
+      <div className="animate-drawer-in relative z-10 flex h-full w-full max-w-sm flex-col border-l border-[#e3e6e0] bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#e3e6e0] px-6 py-4">
+          <h2 className="font-display text-2xl font-bold tracking-wide text-[#0e1520]">
             {user ? 'Your Account' : authMode === 'signup' ? 'Join Krikbuzz Live' : 'Welcome Back'}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close account panel"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#64748b] transition hover:bg-[#f6f7f4] hover:text-[#0e1520]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6 pb-safe">
           {user ? (
             <div className="space-y-5">
               <div className="flex items-center gap-3.5">
@@ -116,24 +116,24 @@ export function AccountDrawer({
                   aria-hidden="true"
                   className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full font-display text-xl font-bold ${
                     user.role === 'admin'
-                      ? 'border border-amber-400/45 bg-amber-400/15 text-amber-200'
-                      : 'border border-[#c6f135]/45 bg-[#c6f135]/15 text-[#c6f135]'
+                      ? 'border border-amber-300 bg-amber-50 text-[#92400e]'
+                      : 'border border-[#3f6212]/30 bg-[#f4fbe0] text-[#3f6212]'
                   }`}
                 >
                   {getInitials(user.name)}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-base font-semibold text-white">{user.name}</span>
-                    <span className="text-xs font-medium capitalize text-slate-400">
+                    <span className="truncate text-base font-semibold text-[#0e1520]">{user.name}</span>
+                    <span className="text-xs font-medium capitalize text-[#64748b]">
                       · {user.role}
                     </span>
                   </div>
-                  <p className="truncate text-xs text-slate-400">{user.email}</p>
+                  <p className="truncate text-xs text-[#4b5563]">{user.email}</p>
                 </div>
               </div>
 
-              <p className="border-t border-white/[0.06] pt-4 text-xs leading-relaxed text-slate-400">
+              <p className="border-t border-[#e3e6e0] pt-4 text-xs leading-relaxed text-[#4b5563]">
                 Your session stays signed in across refreshes using a secure browser cookie and ends immediately when you sign out.
               </p>
 
@@ -141,7 +141,7 @@ export function AccountDrawer({
                 type="button"
                 disabled={signOutBusy}
                 onClick={onSignOut}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-sm font-semibold text-slate-100 transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-60"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#d6dbd2] bg-[#f6f7f4] px-4 text-sm font-semibold text-[#0e1520] transition hover:bg-[#ecefe8] disabled:opacity-60"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 {signOutBusy ? 'Signing out...' : 'Sign out'}
@@ -149,41 +149,41 @@ export function AccountDrawer({
             </div>
           ) : authStatus === 'checking' ? (
             <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-              <RefreshCw className="h-5 w-5 animate-spin text-[#c6f135]" aria-hidden="true" />
-              <p className="text-sm font-medium text-slate-200">Checking your session...</p>
-              <p className="text-xs text-slate-400">Confirming your account with the server.</p>
+              <RefreshCw className="h-5 w-5 animate-spin text-[#3f6212]" aria-hidden="true" />
+              <p className="text-sm font-medium text-[#0e1520]">Checking your session...</p>
+              <p className="text-xs text-[#64748b]">Confirming your account with the server.</p>
             </div>
           ) : (
             <form onSubmit={onSubmitAuth} className="space-y-4">
               {authStatus === 'unavailable' && (
                 <div
                   role="status"
-                  className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-100"
+                  className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
                 >
                   <p>{authRestoreError ?? 'Unable to verify your existing session right now.'}</p>
                   <button
                     type="button"
                     onClick={onRetrySession}
-                    className="inline-flex items-center gap-1.5 font-semibold text-amber-200 underline underline-offset-4 hover:text-amber-100"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#92400e] underline underline-offset-4 hover:text-[#78350f]"
                   >
-                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     Retry session check
                   </button>
                 </div>
               )}
-              <p className="text-xs leading-relaxed text-slate-400">
+              <p className="text-xs leading-relaxed text-[#4b5563]">
                 Sign in to lock next-over predictions, climb the standings, and join the live fan zone.
               </p>
 
-              <div className="grid grid-cols-2 rounded-xl bg-[#080c13] p-1 text-xs">
+              <div className="grid grid-cols-2 rounded-xl bg-[#f6f7f4] p-1 text-xs">
                 <button
                   type="button"
                   aria-pressed={authMode === 'signup'}
                   onClick={() => setAuthMode('signup')}
-                  className={`min-h-[40px] rounded-lg font-semibold transition ${
+                  className={`min-h-[40px] rounded-lg font-bold transition ${
                     authMode === 'signup'
-                      ? 'bg-[#c6f135] text-[#080c13]'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-[#c6f135] text-[#0e1520]'
+                      : 'text-[#64748b] hover:text-[#0e1520]'
                   }`}
                 >
                   Sign up
@@ -192,10 +192,10 @@ export function AccountDrawer({
                   type="button"
                   aria-pressed={authMode === 'login'}
                   onClick={() => setAuthMode('login')}
-                  className={`min-h-[40px] rounded-lg font-semibold transition ${
+                  className={`min-h-[40px] rounded-lg font-bold transition ${
                     authMode === 'login'
-                      ? 'bg-[#c6f135] text-[#080c13]'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-[#c6f135] text-[#0e1520]'
+                      : 'text-[#64748b] hover:text-[#0e1520]'
                   }`}
                 >
                   Log in
@@ -212,7 +212,7 @@ export function AccountDrawer({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Display name"
-                    className="min-h-[46px] w-full rounded-xl border border-white/10 bg-[#080c13] px-4 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
+                    className="min-h-[46px] w-full rounded-xl border border-[#d6dbd2] bg-[#f6f7f4] px-4 text-sm text-[#0e1520] placeholder-[#64748b] transition focus:border-[#3f6212] focus:bg-white focus:outline-none"
                   />
                 )}
                 <input
@@ -223,7 +223,7 @@ export function AccountDrawer({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email address"
-                  className="min-h-[46px] w-full rounded-xl border border-white/10 bg-[#080c13] px-4 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
+                  className="min-h-[46px] w-full rounded-xl border border-[#d6dbd2] bg-[#f6f7f4] px-4 text-sm text-[#0e1520] placeholder-[#64748b] transition focus:border-[#3f6212] focus:bg-white focus:outline-none"
                 />
                 <input
                   type="password"
@@ -233,14 +233,14 @@ export function AccountDrawer({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={authMode === 'signup' ? 'Password (min 8 chars)' : 'Password'}
-                  className="min-h-[46px] w-full rounded-xl border border-white/10 bg-[#080c13] px-4 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
+                  className="min-h-[46px] w-full rounded-xl border border-[#d6dbd2] bg-[#f6f7f4] px-4 text-sm text-[#0e1520] placeholder-[#64748b] transition focus:border-[#3f6212] focus:bg-white focus:outline-none"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={authBusy}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#c6f135] px-4 text-sm font-bold text-[#080c13] transition hover:bg-[#d5f75c] active:scale-[0.99] disabled:opacity-60"
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#c6f135] px-4 text-sm font-bold text-[#0e1520] transition hover:bg-[#b8e61e] active:scale-[0.99] disabled:opacity-60"
               >
                 <LogIn className="h-4 w-4" aria-hidden="true" />
                 {authBusy ? 'Working...' : authMode === 'signup' ? 'Create account' : 'Log in'}
@@ -252,7 +252,7 @@ export function AccountDrawer({
             <p
               role={authMsg.kind === 'err' ? 'alert' : 'status'}
               className={`text-xs font-medium ${
-                authMsg.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+                authMsg.kind === 'ok' ? 'text-[#3f6212]' : 'text-rose-700'
               }`}
             >
               {authMsg.text}
@@ -261,14 +261,14 @@ export function AccountDrawer({
 
           {/* Strictly role-gated admin match controls */}
           {user?.role === 'admin' && (
-            <section className="border-t border-white/[0.08] pt-6">
+            <section className="border-t border-[#e3e6e0] pt-6">
               <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                <h3 className="font-display text-xl font-bold tracking-wide text-amber-100">
+                <Shield className="h-4 w-4 text-[#b45309]" aria-hidden="true" />
+                <h3 className="font-display text-xl font-bold tracking-wide text-[#0e1520]">
                   Match Operator Controls
                 </h3>
               </div>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-[#4b5563]">
                 Admin actions to step deliveries and manage the live simulation loop.
               </p>
               <div className="mt-4 grid grid-cols-2 gap-2.5">
@@ -276,25 +276,25 @@ export function AccountDrawer({
                   type="button"
                   disabled={simBusy}
                   onClick={() => onSimulateAction('step')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#080c13] px-3 text-xs font-semibold text-white transition hover:border-amber-300/45 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#d6dbd2] bg-[#f6f7f4] px-3 text-xs font-semibold text-[#0e1520] transition hover:bg-[#ecefe8] disabled:opacity-50"
                 >
-                  <SkipForward className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                  <SkipForward className="h-3.5 w-3.5 text-[#b45309]" aria-hidden="true" />
                   Step ball
                 </button>
                 <button
                   type="button"
                   disabled={simBusy}
                   onClick={() => onSimulateAction('next_run')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#080c13] px-3 text-xs font-semibold text-white transition hover:border-amber-300/45 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#d6dbd2] bg-[#f6f7f4] px-3 text-xs font-semibold text-[#0e1520] transition hover:bg-[#ecefe8] disabled:opacity-50"
                 >
-                  <RefreshCw className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                  <RefreshCw className="h-3.5 w-3.5 text-[#b45309]" aria-hidden="true" />
                   New run
                 </button>
                 <button
                   type="button"
                   disabled={simBusy}
                   onClick={() => onSimulateAction('start')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   Start loop
@@ -303,7 +303,7 @@ export function AccountDrawer({
                   type="button"
                   disabled={simBusy}
                   onClick={() => onSimulateAction('pause')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/12 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
                 >
                   <Pause className="h-3.5 w-3.5" aria-hidden="true" />
                   Pause loop
@@ -313,7 +313,7 @@ export function AccountDrawer({
                 <p
                   role={simMsg.kind === 'err' ? 'alert' : 'status'}
                   className={`mt-3 text-xs font-medium ${
-                    simMsg.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+                    simMsg.kind === 'ok' ? 'text-[#3f6212]' : 'text-rose-700'
                   }`}
                 >
                   {simMsg.text}

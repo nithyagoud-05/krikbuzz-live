@@ -34,7 +34,7 @@ test('over bucket boundaries include extras in total runs', () => {
   assert.equal(getOverBucket(24), '11+');
 });
 
-test('leaderboard ranks by points DESC, exactHits DESC, then userId ASC', () => {
+test('leaderboard uses standard competition ranking ordered by points DESC, exactHits DESC, then userId ASC', () => {
   const ranked = rankLeaderboardRows([
     { userId: 'u-charlie', name: 'Charlie', points: 13, exactHits: 1, scoredCount: 2 },
     { userId: 'u-bob', name: 'Bob', points: 13, exactHits: 1, scoredCount: 2 },
@@ -48,7 +48,7 @@ test('leaderboard ranks by points DESC, exactHits DESC, then userId ASC', () => 
     [
       [1, 'u-eve'],
       [2, 'u-bob'],
-      [3, 'u-charlie'],
+      [2, 'u-charlie'],
       [4, 'u-dana'],
       [5, 'u-alice'],
     ],

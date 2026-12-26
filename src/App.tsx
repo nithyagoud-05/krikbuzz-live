@@ -34,7 +34,7 @@ import { ChatPanel } from './components/ChatPanel.tsx';
 import { LeaderboardPanel } from './components/LeaderboardPanel.tsx';
 import { PredictPanel } from './components/PredictPanel.tsx';
 import { RecapCard } from './components/RecapCard.tsx';
-import { PlayerAvatar, ResilientPhoto } from './components/ResilientPhoto.tsx';
+import { ResilientPhoto } from './components/ResilientPhoto.tsx';
 import { ScorecardView } from './components/ScorecardView.tsx';
 import { apiFetch, buildWsUrl } from './lib/api.ts';
 
@@ -106,7 +106,7 @@ const TABS: {
   {
     id: 'leaderboard',
     label: 'Leaderboard',
-    shortLabel: 'Leaders',
+    shortLabel: 'Ranks',
     subtitle: 'Tournament prediction standings',
     icon: Trophy,
   },
@@ -114,12 +114,12 @@ const TABS: {
 
 function commentarySourceMeta(source: CommentarySource): { label: string; className: string } {
   if (source === 'ai_generated') {
-    return { label: 'AI commentary', className: 'text-[#c6f135]' };
+    return { label: 'AI commentary', className: 'text-[#3f6212]' };
   }
   if (source === 'ai_cached') {
-    return { label: 'AI cached', className: 'text-sky-300' };
+    return { label: 'AI cached', className: 'text-sky-700' };
   }
-  return { label: 'Template', className: 'text-slate-400' };
+  return { label: 'Template', className: 'text-[#64748b]' };
 }
 
 function readSavedCursor(): { runId: string; seq: number } | null {
@@ -150,58 +150,70 @@ function writeSavedCursor(runId: string, seq: number): void {
   }
 }
 
-function ballBadge(ball: BallDoc): { label: string; className: string } {
+function ballBadge(ball: BallDoc, onDark = false): { label: string; className: string } {
   if (ball.wicket) {
     return {
       label: 'W',
-      className: 'bg-rose-500 text-white border border-rose-400',
+      className: 'bg-rose-600 text-white border border-rose-700',
     };
   }
   if (ball.extraType === 'wide') {
     return {
       label: `${ball.extraRuns}Wd`,
-      className: 'bg-amber-500/20 text-amber-200 border border-amber-400/50',
+      className: onDark
+        ? 'bg-amber-500/25 text-amber-100 border border-amber-400/50'
+        : 'bg-amber-100 text-amber-900 border border-amber-300',
     };
   }
   if (ball.extraType === 'noball') {
     return {
       label: ball.batRuns > 0 ? `${ball.totalRuns}Nb` : 'Nb',
-      className: 'bg-amber-500/20 text-amber-200 border border-amber-400/50',
+      className: onDark
+        ? 'bg-amber-500/25 text-amber-100 border border-amber-400/50'
+        : 'bg-amber-100 text-amber-900 border border-amber-300',
     };
   }
   if (ball.extraType === 'bye') {
     return {
       label: `${ball.extraRuns}B`,
-      className: 'bg-white/10 text-slate-100 border border-white/15',
+      className: onDark
+        ? 'bg-white/15 text-slate-100 border border-white/25'
+        : 'bg-[#ecefe8] text-[#0e1520] border border-[#d6dbd2]',
     };
   }
   if (ball.extraType === 'legbye') {
     return {
       label: `${ball.extraRuns}Lb`,
-      className: 'bg-white/10 text-slate-100 border border-white/15',
+      className: onDark
+        ? 'bg-white/15 text-slate-100 border border-white/25'
+        : 'bg-[#ecefe8] text-[#0e1520] border border-[#d6dbd2]',
     };
   }
   if (ball.batRuns === 6) {
     return {
       label: '6',
-      className: 'bg-amber-400 text-[#080c13] border border-amber-300',
+      className: 'bg-amber-400 text-[#0e1520] border border-amber-500',
     };
   }
   if (ball.batRuns === 4) {
     return {
       label: '4',
-      className: 'bg-[#c6f135] text-[#080c13] border border-[#d9f968]',
+      className: 'bg-[#c6f135] text-[#0e1520] border border-[#84cc16]',
     };
   }
   if (ball.batRuns === 0) {
     return {
       label: '•',
-      className: 'bg-white/[0.05] text-slate-400 border border-white/10',
+      className: onDark
+        ? 'bg-white/10 text-slate-200 border border-white/20'
+        : 'bg-[#f6f7f4] text-[#64748b] border border-[#e3e6e0]',
     };
   }
   return {
     label: String(ball.batRuns),
-    className: 'bg-white/[0.1] text-white border border-white/15',
+    className: onDark
+      ? 'bg-white/15 text-white border border-white/25'
+      : 'bg-[#ecefe8] text-[#0e1520] border border-[#d6dbd2]',
   };
 }
 
@@ -250,8 +262,10 @@ export default function App() {
   const [balls, setBalls] = useState<BallDoc[]>([]);
   const [commentaryByKey, setCommentaryByKey] = useState<Record<string, CommentaryItem>>({});
   const [recap, setRecap] = useState<RecapResponse | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
   const [recapLoading, setRecapLoading] = useState(false);
   const [recapError, setRecapError] = useState<string | null>(null);
+  const [feedLimit, setFeedLimit] = useState(20);
   const [highlightedSeq, setHighlightedSeq] = useState<number | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
@@ -290,6 +304,7 @@ export default function App() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const contentAnchorRef = useRef<HTMLDivElement | null>(null);
+  const catchMeUpBtnRef = useRef<HTMLButtonElement | null>(null);
   const authEpochRef = useRef<number>(0);
 
   const showToast = useCallback((message: string) => {
@@ -471,6 +486,9 @@ export default function App() {
     async (sinceSeq: number, runId: string | null, autoTriggered = false) => {
       setRecapLoading(true);
       setRecapError(null);
+      if (!autoTriggered) {
+        setRecapOpen(true);
+      }
       try {
         const qs = new URLSearchParams({ since: String(Math.max(0, sinceSeq)) });
         if (runId) qs.set('runId', runId);
@@ -488,6 +506,7 @@ export default function App() {
           return;
         }
         setRecap(data);
+        setRecapOpen(true);
       } catch {
         if (!autoTriggered) setRecapError('Network error loading recap.');
       } finally {
@@ -698,7 +717,8 @@ export default function App() {
   }, [activeRunBalls, matchMeta]);
 
   const recentStrip = useMemo(() => activeRunBalls.slice(-8), [activeRunBalls]);
-  const recentFeed = useMemo(() => [...balls].reverse().slice(0, 40), [balls]);
+  const recentFeed = useMemo(() => [...balls].reverse().slice(0, feedLimit), [balls, feedLimit]);
+  const remainingOlderCount = Math.max(0, balls.length - feedLimit);
   const displayFeed = useMemo(() => {
     if (highlightedSeq === null) return recentFeed;
     if (recentFeed.some((b) => b.seq === highlightedSeq)) return recentFeed;
@@ -778,17 +798,14 @@ export default function App() {
     writeSavedCursor(activeRunId, latest.seq);
   }, [activeRunId, balls]);
 
-  const selectTab = useCallback((tab: TabId, shouldScroll = false) => {
+  const selectTab = useCallback((tab: TabId, _shouldScroll = false) => {
     setActiveTab(tab);
-    if (shouldScroll) {
-      setTimeout(() => {
-        contentAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 40);
-    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const handleJumpToSeq = useCallback(
     (seq: number) => {
+      setRecapOpen(false);
       setActiveTab('feed');
       setHighlightedSeq(seq);
       if (!seenSeqsRef.current.has(seq) && seq > 0) {
@@ -940,42 +957,45 @@ export default function App() {
         ? 'Innings Break'
         : 'Live';
 
-  const activeTabMeta = TABS.find((t) => t.id === activeTab) ?? TABS[0];
   const scoreAnimKey = `${activeRunId ?? 'none'}:${currentInn.runs}:${currentInn.wickets}:${currentInn.legalBalls}`;
 
   return (
-    <div className="min-h-screen bg-[#080c13] text-[#f4f7fb]">
+    <div className="min-h-screen bg-[#f6f7f4] text-[#0e1520]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[#c6f135] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-[#080c13]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[#c6f135] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-[#0e1520]"
       >
         Skip to live match
       </a>
 
-      {/* ZONE 1: Slim 3-Zone Broadcast Navigation Header */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#080c13]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-3 sm:px-6 lg:px-10">
+      {/* ZONE 1: Crisp Light Frosted Navigation Header */}
+      <header className="sticky top-0 z-30 border-b border-[#e3e6e0] bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-6 lg:px-10">
           {/* Left: Brand Identity */}
           <a
             href="#main-content"
+            onClick={(e) => {
+              e.preventDefault();
+              selectTab('feed', false);
+            }}
             className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-2.5"
           >
             <svg
-              width="22"
-              height="22"
+              width="24"
+              height="24"
               viewBox="0 0 24 24"
               fill="none"
               aria-hidden="true"
-              className="shrink-0 sm:h-6 sm:w-6"
+              className="shrink-0"
             >
-              <rect width="24" height="24" rx="6" fill="#c6f135" />
+              <rect width="24" height="24" rx="6" fill="#0b1220" />
               <path
                 d="M13.5 4.5L6.5 13H11.5L10.5 19.5L17.5 11H12.5L13.5 4.5Z"
-                fill="#080c13"
+                fill="#c6f135"
               />
             </svg>
-            <span className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-              Krikbuzz <span className="text-[#c6f135]">Live</span>
+            <span className="font-display text-xl font-extrabold tracking-tight text-[#0e1520] sm:text-2xl">
+              Krikbuzz <span className="text-[#3f6212]">Live</span>
             </span>
           </a>
 
@@ -1001,15 +1021,15 @@ export default function App() {
                   tabIndex={selected ? 0 : -1}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   onClick={() => selectTab(tab.id, false)}
-                  className={`relative inline-flex h-full shrink-0 items-center whitespace-nowrap px-3 text-sm font-medium transition lg:px-4 ${
-                    selected ? 'text-white' : 'text-slate-400 hover:text-slate-100'
+                  className={`relative inline-flex h-full shrink-0 items-center whitespace-nowrap px-3 text-sm font-semibold transition lg:px-4 ${
+                    selected ? 'text-[#0e1520]' : 'text-[#64748b] hover:text-[#0e1520]'
                   }`}
                 >
                   <span>{tab.label}</span>
                   {selected && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#c6f135]"
+                      className="absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-[#3f6212]"
                     />
                   )}
                 </button>
@@ -1024,18 +1044,18 @@ export default function App() {
               onClick={handleForceReconnect}
               aria-label={`Live connection: ${wsStatusLabel(wsState)}. Click to reconnect.`}
               title={`${wsStatusLabel(wsState)} — click to reconnect`}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition hover:bg-white/[0.06] ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition hover:bg-[#f6f7f4] ${
                 wsState === 'live'
-                  ? 'text-emerald-300'
+                  ? 'text-[#3f6212]'
                   : wsState === 'disconnected'
-                    ? 'text-rose-300'
-                    : 'text-amber-300'
+                    ? 'text-rose-700'
+                    : 'text-[#b45309]'
               }`}
             >
               {wsState === 'live' ? (
                 <>
                   <span
-                    className="h-2 w-2 rounded-full bg-emerald-400 animate-live-beacon"
+                    className="h-2 w-2 rounded-full bg-[#4d7c0f] animate-live-beacon"
                     aria-hidden="true"
                   />
                   <Wifi className="hidden h-3.5 w-3.5 lg:inline" aria-hidden="true" />
@@ -1043,7 +1063,7 @@ export default function App() {
               ) : (
                 <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              <span className="text-[11px] sm:text-xs">{wsStatusLabel(wsState)}</span>
+              <span className="text-xs">{wsStatusLabel(wsState)}</span>
               {wsState !== 'live' && (
                 <RefreshCw className="hidden h-3 w-3 opacity-80 sm:inline" aria-hidden="true" />
               )}
@@ -1061,17 +1081,17 @@ export default function App() {
                       ? 'Session check unavailable. Open account options.'
                       : 'Sign in or create account'
               }
-              className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-2 text-xs font-semibold transition sm:px-3 ${
+              className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-2 text-xs font-bold transition sm:px-3 ${
                 user
-                  ? 'border-[#c6f135]/35 bg-[#c6f135]/12 text-[#e6fc8f] hover:bg-[#c6f135]/20'
+                  ? 'border-[#3f6212]/30 bg-[#f4fbe0] text-[#0e1520] hover:bg-[#c6f135]/40'
                   : authStatus === 'unavailable'
-                    ? 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
-                    : 'border-white/15 bg-white/[0.05] text-white hover:border-[#c6f135]/50 hover:bg-white/[0.09]'
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : 'border-[#d6dbd2] bg-[#f6f7f4] text-[#0e1520] hover:border-[#3f6212]/45 hover:bg-white'
               }`}
             >
               {user ? (
                 <>
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#c6f135] font-display text-[10px] font-bold text-[#080c13]">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0b1220] font-display text-xs font-bold text-[#c6f135]">
                     {getInitials(user.name)}
                   </span>
                   <span className="hidden max-w-[96px] truncate sm:inline">
@@ -1080,8 +1100,8 @@ export default function App() {
                 </>
               ) : authStatus === 'checking' ? (
                 <>
-                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-300" aria-hidden="true" />
-                  <span className="hidden text-slate-300 sm:inline">Account</span>
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-[#64748b]" aria-hidden="true" />
+                  <span className="hidden text-[#4b5563] sm:inline">Account</span>
                 </>
               ) : authStatus === 'unavailable' ? (
                 <>
@@ -1102,10 +1122,10 @@ export default function App() {
       <main id="main-content" className="pb-24 md:pb-14">
         {/* Discreet setup alert only if database is unconfigured or failing */}
         {(dbNeedsConfig || dbErrored) && (
-          <div className="border-b border-amber-500/30 bg-amber-500/10">
+          <div className="border-b border-amber-200 bg-amber-50">
             <div className="mx-auto flex max-w-[1440px] items-start gap-3 px-4 py-3 text-xs sm:px-6 lg:px-10">
-              <Database className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
-              <p className="text-amber-100">
+              <Database className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]" aria-hidden="true" />
+              <p className="text-amber-950">
                 <strong className="font-semibold">
                   {dbNeedsConfig
                     ? 'Database setup required:'
@@ -1121,67 +1141,109 @@ export default function App() {
 
         {/* Discreet retry banner if session restoration fails due to server/network outage */}
         {authStatus === 'unavailable' && (
-          <div className="border-b border-amber-500/30 bg-amber-500/10">
+          <div className="border-b border-amber-200 bg-amber-50">
             <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6 lg:px-10">
-              <div className="flex items-start gap-2.5 text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+              <div className="flex items-start gap-2.5 text-amber-950">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]" aria-hidden="true" />
                 <span>{authRestoreError ?? 'Unable to verify your session right now.'}</span>
               </div>
               <button
                 type="button"
                 onClick={() => void restoreSession()}
-                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/15 px-3 font-semibold text-amber-100 transition hover:bg-amber-400/25"
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 font-semibold text-amber-950 transition hover:bg-amber-100"
               >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 Retry
               </button>
             </div>
           </div>
         )}
 
-        {/* ZONE 2: Full-Width Cinematic Match Stage */}
-        <section
-          aria-label="Live match broadcast stage"
-          className="relative w-full overflow-hidden border-b border-white/[0.08] bg-[#080c13]"
-        >
-          {/* Full-bleed cricket batsman action photograph — genuinely visible */}
-          <ResilientPhoto
-            src={heroBatsmanAction}
-            fallbackSrc={stadiumBackdrop}
-            alt="Cricket batsman following through on a lofted drive beneath night stadium floodlights"
-            loading="eager"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[76%_24%] opacity-[0.82] select-none sm:object-[80%_26%] lg:opacity-[0.94]"
+        {/* Compact Sticky Dark-Navy Match Strip on non-Feed tabs (so tab content sits immediately at top on 375x667) */}
+        {activeTab !== 'feed' && (
+          <div
+            aria-label="Current match score summary"
+            className="sticky top-14 z-20 border-b border-white/10 bg-[#0b1220] text-white shadow-sm"
+          >
+            <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-6 lg:px-10">
+              <div className="flex min-w-0 items-center gap-2.5 tabular-nums">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    replayedScorecard.status === 'live'
+                      ? 'bg-rose-500 animate-live-beacon'
+                      : replayedScorecard.status === 'innings_break'
+                        ? 'bg-amber-400'
+                        : 'bg-[#c6f135]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="truncate text-xs font-semibold text-slate-200 sm:text-sm">
+                  {currentInn.battingTeam}
+                </span>
+                <span className="shrink-0 font-display text-xl font-extrabold leading-none text-white sm:text-2xl">
+                  {currentInn.runs}/{currentInn.wickets}
+                </span>
+                <span className="shrink-0 font-mono text-xs text-slate-300">
+                  ({currentInn.overs})
+                </span>
+              </div>
+
+              {dbReady && (
+                <button
+                  ref={catchMeUpBtnRef}
+                  type="button"
+                  onClick={handleOpenCatchMeUp}
+                  disabled={recapLoading}
+                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#c6f135] px-3 text-xs font-bold text-[#0e1520] transition hover:bg-[#b8e61e] disabled:opacity-60"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">{recapLoading ? 'Loading...' : 'Catch Me Up'}</span>
+                  <span className="sm:hidden">Recap</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ZONE 2: Compact Cinematic Dark-Navy Match Stage — Feed Tab Only */}
+        {activeTab === 'feed' && (
+          <>
+            <section
+              aria-label="Live match broadcast stage"
+              className="relative w-full overflow-hidden bg-[#0b1220]"
+            >
+              <ResilientPhoto
+                src={heroBatsmanAction}
+                fallbackSrc={stadiumBackdrop}
+                alt="Cricket batsman following through on a lofted drive beneath night stadium floodlights"
+                loading="eager"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[76%_24%] opacity-75 select-none sm:object-[80%_26%] lg:opacity-85"
+              />
+
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0b1220]/96 via-[#0b1220]/74 to-[#0b1220]/25"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b1220] via-transparent to-[#0b1220]/55"
           />
 
-          {/* Layered directional scrims: deep obsidian on left for score legibility, open drama on right */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080c13]/96 via-[#080c13]/72 to-[#080c13]/22"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080c13] via-transparent to-[#080c13]/65"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#c6f135]/40 to-transparent"
-          />
-
-          <div className="relative mx-auto flex min-h-[410px] max-w-[1440px] flex-col justify-between px-4 pb-6 pt-5 sm:min-h-[465px] sm:px-6 sm:pb-8 sm:pt-7 lg:min-h-[520px] lg:px-10">
+          <div className="relative mx-auto flex min-h-[265px] max-w-[1440px] flex-col justify-between px-4 pb-4 pt-4 sm:min-h-[295px] sm:px-6 sm:pb-6 sm:pt-5 lg:min-h-[320px] lg:px-10">
             {/* Stage Top Line: Fixture Identity + LIVE Broadcast Marker */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs sm:text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm">
                 <span className="truncate font-semibold tracking-wide text-white">
                   {matchMeta?.title ?? 'Mumbai Mariners vs Bengaluru Blasters'}
                 </span>
-                <span aria-hidden="true" className="text-slate-500">·</span>
-                <span className="text-slate-300">
+                <span aria-hidden="true" className="text-slate-400">·</span>
+                <span className="text-slate-200">
                   Innings {replayedScorecard.currentInnings} of 2
                 </span>
               </div>
 
               <div
-                className={`inline-flex items-center gap-2 font-display text-sm font-bold tracking-[0.14em] uppercase sm:text-base ${
+                className={`inline-flex items-center gap-1.5 font-display text-sm font-bold tracking-[0.12em] uppercase sm:text-base ${
                   replayedScorecard.status === 'live'
                     ? 'text-rose-400'
                     : replayedScorecard.status === 'innings_break'
@@ -1191,7 +1253,7 @@ export default function App() {
               >
                 {replayedScorecard.status === 'live' && (
                   <span
-                    className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-live-beacon"
+                    className="h-2 w-2 rounded-full bg-rose-500 animate-live-beacon"
                     aria-hidden="true"
                   />
                 )}
@@ -1199,10 +1261,10 @@ export default function App() {
               </div>
             </div>
 
-            {/* Stage Center Focal Point: Massive Asymmetric Scoreboard Typography */}
-            <div className="my-8 max-w-2xl sm:my-10">
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                <p className="text-lg font-bold tracking-wide text-white sm:text-2xl">
+            {/* Stage Center Scoreboard Typography */}
+            <div className="my-3 max-w-2xl sm:my-4">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <p className="text-base font-bold tracking-wide text-white sm:text-xl">
                   {currentInn.battingTeam}
                 </p>
                 <span className="text-xs font-medium text-slate-300 sm:text-sm">
@@ -1210,24 +1272,24 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums">
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
                 <h1
                   key={scoreAnimKey}
-                  className="animate-score-tick font-display text-[5rem] font-extrabold leading-[0.88] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] sm:text-[6.75rem] lg:text-[8.25rem]"
+                  className="animate-score-tick font-display text-[3.75rem] font-extrabold leading-[0.9] tracking-tight text-white sm:text-[5rem] lg:text-[6rem]"
                 >
                   {currentInn.runs}
                   <span className="mx-0.5 font-bold text-white/40">/</span>
                   <span className="text-slate-100">{currentInn.wickets}</span>
                 </h1>
 
-                <div className="pb-1 font-mono text-lg font-medium text-slate-200 sm:text-2xl">
+                <div className="pb-1 font-mono text-base font-medium text-slate-200 sm:text-xl">
                   <span>{currentInn.overs}</span>
                   <span className="text-slate-400"> / {replayedScorecard.maxOvers}.0 ov</span>
                 </div>
               </div>
 
-              {/* Rate & Chase Context — unboxed editorial baseline */}
-              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-slate-200 sm:text-base">
+              {/* Rate & Chase Context */}
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-200 sm:text-sm">
                 <span>
                   <span className="text-slate-400">CRR </span>
                   <strong className="font-mono font-semibold text-[#c6f135] tabular-nums">
@@ -1271,7 +1333,7 @@ export default function App() {
                 {replayedScorecard.currentInnings === 2 && otherInn.legalBalls > 0 && (
                   <>
                     <span aria-hidden="true" className="hidden text-white/25 sm:inline">·</span>
-                    <span className="hidden text-sm text-slate-300 sm:inline tabular-nums">
+                    <span className="hidden text-slate-300 sm:inline tabular-nums">
                       {otherInn.battingTeam}: {otherInn.runs}/{otherInn.wickets} ({otherInn.overs})
                     </span>
                   </>
@@ -1279,84 +1341,75 @@ export default function App() {
               </div>
 
               {replayedScorecard.result && (
-                <p className="mt-3 font-display text-xl font-bold tracking-wide text-[#c6f135] sm:text-2xl">
+                <p className="mt-2 font-display text-lg font-bold tracking-wide text-[#c6f135] sm:text-xl">
                   {replayedScorecard.result}
                 </p>
               )}
             </div>
 
-            {/* Stage Bottom Anchored Broadcast Bar: Crease Trio + Delivery Ticker */}
-            <div className="flex flex-col gap-5 border-t border-white/15 pt-4 lg:flex-row lg:items-end lg:justify-between">
-              {/* Active Crease Players — clean unboxed broadcast layout */}
+            {/* Stage Bottom Bar: Crease Trio + Delivery Ticker */}
+            <div className="flex flex-col gap-3 border-t border-white/15 pt-3 lg:flex-row lg:items-center lg:justify-between">
               {currentInn.currentStriker ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-6">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <PlayerAvatar name={currentInn.currentStriker} accent="lime" size="md" />
-                    <div className="min-w-0">
-                      <span className="block text-[11px] text-slate-400">Striker</span>
-                      <div className="flex items-baseline gap-2 truncate">
-                        <span className="truncate text-sm font-semibold text-white">
-                          {currentInn.currentStriker}
-                          <span className="ml-0.5 text-[#c6f135]">*</span>
+                <div className="grid grid-cols-3 gap-2 sm:gap-5">
+                  <div className="min-w-0">
+                    <span className="block text-xs text-slate-400">Striker</span>
+                    <div className="flex items-baseline gap-1.5 truncate">
+                      <span className="truncate text-xs font-semibold text-white sm:text-sm">
+                        {currentInn.currentStriker}
+                        <span className="ml-0.5 text-[#c6f135]">*</span>
+                      </span>
+                      {strikerStats && (
+                        <span className="hidden shrink-0 font-mono text-xs text-slate-300 tabular-nums sm:inline">
+                          {strikerStats.runs}({strikerStats.balls})
                         </span>
-                        {strikerStats && (
-                          <span className="shrink-0 font-mono text-xs text-slate-300 tabular-nums">
-                            {strikerStats.runs}({strikerStats.balls})
-                          </span>
-                        )}
-                      </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <PlayerAvatar name={currentInn.currentNonStriker ?? 'N'} size="md" />
-                    <div className="min-w-0">
-                      <span className="block text-[11px] text-slate-400">Non-striker</span>
-                      <div className="flex items-baseline gap-2 truncate">
-                        <span className="truncate text-sm font-medium text-slate-200">
-                          {currentInn.currentNonStriker}
+                  <div className="min-w-0">
+                    <span className="block text-xs text-slate-400">Non-striker</span>
+                    <div className="flex items-baseline gap-1.5 truncate">
+                      <span className="truncate text-xs font-medium text-slate-200 sm:text-sm">
+                        {currentInn.currentNonStriker}
+                      </span>
+                      {nonStrikerStats && (
+                        <span className="hidden shrink-0 font-mono text-xs text-slate-400 tabular-nums sm:inline">
+                          {nonStrikerStats.runs}({nonStrikerStats.balls})
                         </span>
-                        {nonStrikerStats && (
-                          <span className="shrink-0 font-mono text-xs text-slate-400 tabular-nums">
-                            {nonStrikerStats.runs}({nonStrikerStats.balls})
-                          </span>
-                        )}
-                      </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <PlayerAvatar name={currentInn.currentBowler ?? 'B'} accent="amber" size="md" />
-                    <div className="min-w-0">
-                      <span className="block text-[11px] text-slate-400">Bowler</span>
-                      <div className="flex items-baseline gap-2 truncate">
-                        <span className="truncate text-sm font-medium text-slate-200">
-                          {currentInn.currentBowler}
+                  <div className="min-w-0">
+                    <span className="block text-xs text-slate-400">Bowler</span>
+                    <div className="flex items-baseline gap-1.5 truncate">
+                      <span className="truncate text-xs font-medium text-slate-200 sm:text-sm">
+                        {currentInn.currentBowler}
+                      </span>
+                      {bowlerStats && (
+                        <span className="hidden shrink-0 font-mono text-xs text-amber-300 tabular-nums sm:inline">
+                          {bowlerStats.wickets}/{bowlerStats.runsConceded}
                         </span>
-                        {bowlerStats && (
-                          <span className="shrink-0 font-mono text-xs text-amber-300 tabular-nums">
-                            {bowlerStats.wickets}/{bowlerStats.runsConceded}
-                          </span>
-                        )}
-                      </div>
+                      )}
                     </div>
                   </div>
                 </div>
               ) : (
-                <p className="text-sm text-slate-300">Waiting for opening players at the crease.</p>
+                <p className="text-xs text-slate-300 sm:text-sm">
+                  Waiting for opening players at the crease.
+                </p>
               )}
 
-              {/* Recent-Ball Broadcast Delivery Ticker + Catch Me Up CTA */}
-              <div className="flex flex-wrap items-center gap-3 lg:justify-end">
+              <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
                 <div
                   aria-label="Recent deliveries"
-                  className="flex flex-wrap items-center gap-1.5"
+                  className="flex flex-wrap items-center gap-1"
                 >
                   {recentStrip.length === 0 ? (
                     <span className="text-xs text-slate-400">Awaiting first delivery</span>
                   ) : (
                     recentStrip.map((b, idx) => {
-                      const badge = ballBadge(b);
+                      const badge = ballBadge(b, true);
                       const isLatest = idx === recentStrip.length - 1;
                       return (
                         <button
@@ -1364,8 +1417,8 @@ export default function App() {
                           type="button"
                           onClick={() => handleJumpToSeq(b.seq)}
                           title={`Jump to ball #${b.seq}`}
-                          className={`flex h-9 min-w-[36px] items-center justify-center rounded-md px-1.5 font-mono text-xs font-bold tabular-nums transition hover:-translate-y-0.5 ${badge.className} ${
-                            isLatest ? 'ring-2 ring-white/70 ring-offset-1 ring-offset-[#080c13]' : ''
+                          className={`flex h-8 min-w-[30px] items-center justify-center rounded-md px-1 font-mono text-xs font-bold tabular-nums transition hover:-translate-y-0.5 ${badge.className} ${
+                            isLatest ? 'ring-2 ring-white/80 ring-offset-1 ring-offset-[#0b1220]' : ''
                           }`}
                         >
                           {badge.label}
@@ -1377,10 +1430,11 @@ export default function App() {
 
                 {dbReady && (
                   <button
+                    ref={catchMeUpBtnRef}
                     type="button"
                     onClick={handleOpenCatchMeUp}
                     disabled={recapLoading}
-                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.98] disabled:opacity-50"
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#0e1520] transition hover:bg-[#b8e61e] active:scale-[0.98] disabled:opacity-60"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                     {recapLoading ? 'Summarizing...' : 'Catch Me Up'}
@@ -1390,8 +1444,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Razor-thin full-width innings / chase progress bar */}
-          <div className="relative h-1 w-full bg-white/[0.08]">
+          <div className="relative h-1 w-full bg-white/15">
             <div
               className="h-full origin-left bg-[#c6f135] transition-transform duration-300"
               style={{ transform: `scaleX(${Math.max(0.01, progressPct / 100)})` }}
@@ -1399,33 +1452,27 @@ export default function App() {
           </div>
         </section>
 
-        {/* ZONE 3: Compact Fan-Facing Match Information Strip (NO developer diagnostics) */}
-        <div className="border-b border-white/[0.07] bg-[#0b111b]">
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 text-xs text-slate-300 sm:px-6 lg:px-10">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+        {/* Compact Light Match Info Strip (Feed only) */}
+        <div className="border-b border-[#e3e6e0] bg-white">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 py-2.5 text-xs text-[#4b5563] sm:px-6 lg:px-10">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
               {matchMeta?.venue && (
                 <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5 text-[#c6f135]" aria-hidden="true" />
-                  <span className="font-medium text-white">{matchMeta.venue}</span>
+                  <MapPin className="h-3.5 w-3.5 text-[#3f6212]" aria-hidden="true" />
+                  <span className="font-semibold text-[#0e1520]">{matchMeta.venue}</span>
                 </span>
               )}
-              <span className="tabular-nums">
-                <span className="text-slate-500">Status </span>
-                <span className="font-medium text-slate-200">
-                  {matchStatusText} · Innings {replayedScorecard.currentInnings}/2
-                </span>
-              </span>
               {latestOverSummary && (
                 <span className="tabular-nums">
-                  <span className="text-slate-500">Over {latestOverSummary.over} </span>
-                  <span className="font-mono font-medium text-white">
+                  <span className="text-[#64748b]">Over {latestOverSummary.over} </span>
+                  <span className="font-mono font-semibold text-[#0e1520]">
                     {latestOverSummary.runs} runs, {latestOverSummary.wickets}w
                   </span>
                 </span>
               )}
               <span className="tabular-nums">
-                <span className="text-slate-500">Extras </span>
-                <span className="font-mono font-medium text-slate-200">
+                <span className="text-[#64748b]">Extras </span>
+                <span className="font-mono font-semibold text-[#0e1520]">
                   {currentInn.extras.total}
                 </span>
               </span>
@@ -1433,37 +1480,39 @@ export default function App() {
 
             <div className="flex items-center gap-4 tabular-nums">
               <span>
-                <span className="text-slate-500">4s </span>
-                <span className="font-mono font-semibold text-[#c6f135]">{boundaryCount.fours}</span>
+                <span className="text-[#64748b]">4s </span>
+                <span className="font-mono font-bold text-[#3f6212]">{boundaryCount.fours}</span>
               </span>
               <span>
-                <span className="text-slate-500">6s </span>
-                <span className="font-mono font-semibold text-amber-300">{boundaryCount.sixes}</span>
+                <span className="text-[#64748b]">6s </span>
+                <span className="font-mono font-bold text-[#b45309]">{boundaryCount.sixes}</span>
               </span>
               <span>
-                <span className="text-slate-500">Progress </span>
-                <span className="font-mono font-semibold text-white">{progressPct}%</span>
+                <span className="text-[#64748b]">Progress </span>
+                <span className="font-mono font-bold text-[#0e1520]">{progressPct}%</span>
               </span>
             </div>
           </div>
         </div>
+          </>
+        )}
 
         {/* Notices: Gap warning + Over-scored broadcast toast */}
         {(gapWarning || toast) && (
-          <div className="mx-auto max-w-[1440px] space-y-2.5 px-4 pt-5 sm:px-6 lg:px-10">
+          <div className="mx-auto max-w-[1440px] space-y-2.5 px-4 pt-4 sm:px-6 lg:px-10">
             {gapWarning && (
               <div
                 role="status"
-                className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+                className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950"
               >
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]" aria-hidden="true" />
                 <span>{gapWarning}</span>
               </div>
             )}
             {toast && (
               <div
                 role="status"
-                className="animate-ball-arrive flex items-center justify-between gap-3 rounded-xl border border-[#c6f135]/35 bg-[#c6f135]/10 px-4 py-3 text-xs font-medium text-[#e9fd96]"
+                className="animate-ball-arrive flex items-center justify-between gap-3 rounded-xl border border-[#3f6212]/25 bg-[#f4fbe0] px-4 py-3 text-xs font-semibold text-[#0e1520]"
               >
                 <span>{toast}</span>
               </div>
@@ -1471,181 +1520,174 @@ export default function App() {
           </div>
         )}
 
-        {/* Catch Me Up Celebration Recap (full width editorial band when active) */}
-        {(recap || recapLoading || recapError) && (
-          <div className="mx-auto max-w-[1440px] px-4 pt-6 sm:px-6 lg:px-10">
-            <RecapCard
-              recap={recap}
-              loading={recapLoading}
-              error={recapError}
-              onDismiss={() => {
-                setRecap(null);
-                setRecapError(null);
-              }}
-              onJumpToSeq={handleJumpToSeq}
-            />
-          </div>
-        )}
-
-        {/* ZONE 4: Broadcast Section Masthead & Active Experience */}
+        {/* ZONE 4: Active Experience */}
         <div
           ref={contentAnchorRef}
-          className="mx-auto max-w-[1440px] scroll-mt-16 px-4 pt-8 sm:px-6 lg:px-10"
+          className={`mx-auto max-w-[1440px] scroll-mt-16 px-4 sm:px-6 lg:px-10 ${
+            activeTab === 'feed' ? 'pt-6' : 'pt-4 sm:pt-6'
+          }`}
         >
-          {/* Editorial Section Masthead */}
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
-            <div>
-              <h2 className="font-display text-3xl font-extrabold tracking-wide text-white sm:text-4xl">
-                {activeTabMeta.label}
-              </h2>
-              <p className="mt-0.5 text-sm text-slate-400">{activeTabMeta.subtitle}</p>
-            </div>
-            {activeTab === 'feed' && (
-              <span className="font-mono text-xs tabular-nums text-slate-400">
-                {displayFeed.length} deliveries shown
-              </span>
-            )}
-          </div>
-
           {/* Active Section Panel */}
           <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
             {activeTab === 'feed' && (
-              <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-                {/* Editorial Broadcast Commentary Timeline (NO card wrapper) */}
-                <section aria-label="Ball-by-ball commentary">
+              <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+                {/* Light Editorial Ball-by-Ball Commentary Feed */}
+                <section aria-label="Ball-by-ball commentary" className="min-w-0">
+                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="font-display text-2xl font-extrabold tracking-wide text-[#0e1520] sm:text-3xl">
+                      Ball-by-Ball Commentary
+                    </h2>
+                    <span className="font-mono text-xs tabular-nums text-[#64748b]">
+                      {displayFeed.length} of {balls.length} deliveries
+                    </span>
+                  </div>
+
                   {matchError && (
                     <div
                       role="alert"
-                      className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+                      className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
                     >
                       {matchError}
                     </div>
                   )}
 
                   {displayFeed.length === 0 ? (
-                    <div className="py-16 text-center">
+                    <div className="rounded-2xl border border-[#e3e6e0] bg-white px-6 py-14 text-center shadow-xs">
                       {dbReady ? (
                         <div className="mx-auto max-w-sm space-y-3">
-                          <Activity className="mx-auto h-7 w-7 text-[#c6f135]" aria-hidden="true" />
-                          <p className="text-base font-semibold text-white">
+                          <Activity className="mx-auto h-7 w-7 text-[#3f6212]" aria-hidden="true" />
+                          <p className="text-base font-semibold text-[#0e1520]">
                             Waiting for the next delivery
                           </p>
-                          <p className="text-sm text-slate-400">
+                          <p className="text-sm text-[#4b5563]">
                             Commentary appears here live as each ball is bowled.
                           </p>
                           <div className="space-y-2 pt-3">
-                            <div className="mx-auto h-3 w-3/4 rounded bg-white/[0.06] animate-skeleton" />
-                            <div className="mx-auto h-3 w-1/2 rounded bg-white/[0.04] animate-skeleton" />
+                            <div className="mx-auto h-3 w-3/4 rounded bg-[#ecefe8] animate-skeleton" />
+                            <div className="mx-auto h-3 w-1/2 rounded bg-[#f1f3ee] animate-skeleton" />
                           </div>
                         </div>
                       ) : (
-                        <p className="text-sm text-slate-400">
+                        <p className="text-sm text-[#4b5563]">
                           Live commentary will begin once the match feed connects.
                         </p>
                       )}
                     </div>
                   ) : (
-                    <ol className="divide-y divide-white/[0.07]">
-                      {displayFeed.map((ball, idx) => {
-                        const badge = ballBadge(ball);
-                        const commentary = commentaryByKey[`${ball.runId}:${ball.seq}`];
-                        const commMeta = commentary
-                          ? commentarySourceMeta(commentary.source)
-                          : null;
-                        const isHighlighted = highlightedSeq === ball.seq;
-                        const isBigMoment =
-                          Boolean(ball.wicket) || ball.batRuns === 6 || ball.batRuns === 4;
+                    <div className="overflow-hidden rounded-2xl border border-[#e3e6e0] bg-white shadow-xs">
+                      <ol className="divide-y divide-[#e3e6e0]">
+                        {displayFeed.map((ball, idx) => {
+                          const badge = ballBadge(ball, false);
+                          const commentary = commentaryByKey[`${ball.runId}:${ball.seq}`];
+                          const commMeta = commentary
+                            ? commentarySourceMeta(commentary.source)
+                            : null;
+                          const isHighlighted = highlightedSeq === ball.seq;
+                          const isBigMoment =
+                            Boolean(ball.wicket) || ball.batRuns === 6 || ball.batRuns === 4;
 
-                        return (
-                          <li
-                            key={`${ball.matchId}:${ball.runId}:${ball.seq}`}
-                            ref={(node) => {
-                              if (node) ballRowRefs.current.set(ball.seq, node);
-                              else ballRowRefs.current.delete(ball.seq);
-                            }}
-                            className={`flex items-start gap-4 px-3 py-5 transition sm:gap-5 sm:px-4 ${
-                              idx === 0 ? 'animate-ball-arrive' : ''
-                            } ${
-                              isHighlighted
-                                ? 'bg-[#c6f135]/12 ring-1 ring-inset ring-[#c6f135]/50'
-                                : ball.wicket
-                                  ? 'bg-gradient-to-r from-rose-500/[0.11] via-rose-500/[0.03] to-transparent'
-                                  : ball.batRuns === 6
-                                    ? 'bg-gradient-to-r from-amber-400/[0.1] via-amber-400/[0.025] to-transparent'
-                                    : ball.batRuns === 4
-                                      ? 'bg-gradient-to-r from-[#c6f135]/[0.085] via-[#c6f135]/[0.02] to-transparent'
-                                      : 'hover:bg-white/[0.02]'
-                            }`}
-                          >
-                            {/* Over stamp + delivery marker */}
-                            <div className="flex w-14 shrink-0 flex-col items-center gap-1.5 tabular-nums sm:w-16">
-                              <span
-                                className={`flex h-11 w-11 items-center justify-center rounded-lg font-display text-xl font-extrabold leading-none ${badge.className}`}
-                              >
-                                {badge.label}
-                              </span>
-                              <span className="font-mono text-[11px] font-medium text-slate-400">
-                                {ball.over}.{ball.ball}
-                              </span>
-                            </div>
-
-                            <div className="min-w-0 flex-1 space-y-1.5">
-                              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                <p
-                                  className={`min-w-0 leading-snug ${
-                                    isBigMoment
-                                      ? 'font-display text-2xl font-bold tracking-wide text-white'
-                                      : 'text-sm font-semibold text-white sm:text-base'
-                                  }`}
+                          return (
+                            <li
+                              key={`${ball.matchId}:${ball.runId}:${ball.seq}`}
+                              ref={(node) => {
+                                if (node) ballRowRefs.current.set(ball.seq, node);
+                                else ballRowRefs.current.delete(ball.seq);
+                              }}
+                              className={`flex items-start gap-3.5 px-4 py-4 transition sm:gap-4 sm:px-5 ${
+                                idx === 0 ? 'animate-ball-arrive' : ''
+                              } ${
+                                isHighlighted
+                                  ? 'bg-[#f4fbe0] ring-2 ring-inset ring-[#3f6212]'
+                                  : ball.wicket
+                                    ? 'bg-rose-50/75'
+                                    : ball.batRuns === 6
+                                      ? 'bg-amber-50/70'
+                                      : ball.batRuns === 4
+                                        ? 'bg-[#f4fbe0]/60'
+                                        : 'hover:bg-[#f6f7f4]'
+                              }`}
+                            >
+                              <div className="flex w-12 shrink-0 flex-col items-center gap-1 tabular-nums sm:w-14">
+                                <span
+                                  className={`flex h-10 w-10 items-center justify-center rounded-lg font-display text-lg font-extrabold leading-none sm:h-11 sm:w-11 sm:text-xl ${badge.className}`}
                                 >
-                                  {describeBall(ball)}
-                                </p>
-                                <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
-                                  #{ball.seq}
+                                  {badge.label}
+                                </span>
+                                <span className="font-mono text-xs font-medium text-[#64748b]">
+                                  {ball.over}.{ball.ball}
                                 </span>
                               </div>
 
-                              <p className="text-xs text-slate-400">
-                                <span>Innings {ball.innings}</span>
-                                {!ball.legal && (
-                                  <span className="text-amber-300"> · extra delivery</span>
-                                )}
-                                <span aria-hidden="true"> · </span>
-                                <span>
-                                  {ball.bowler} to {ball.striker}
-                                </span>
-                              </p>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <p
+                                    className={`min-w-0 leading-snug ${
+                                      isBigMoment
+                                        ? 'font-display text-xl font-bold tracking-wide text-[#0e1520] sm:text-2xl'
+                                        : 'text-sm font-semibold text-[#0e1520] sm:text-base'
+                                    }`}
+                                  >
+                                    {describeBall(ball)}
+                                  </p>
+                                  <span className="shrink-0 font-mono text-xs text-[#64748b] tabular-nums">
+                                    #{ball.seq}
+                                  </span>
+                                </div>
 
-                              {commentary && commMeta && (
-                                <p className="max-w-[68ch] pt-1 text-sm leading-relaxed text-slate-200">
-                                  {commentary.text}{' '}
-                                  <span className={`ml-1.5 text-xs font-medium ${commMeta.className}`}>
-                                    — {commMeta.label}
+                                <p className="text-xs text-[#4b5563]">
+                                  <span>Innings {ball.innings}</span>
+                                  {!ball.legal && (
+                                    <span className="font-semibold text-[#b45309]"> · extra delivery</span>
+                                  )}
+                                  <span aria-hidden="true"> · </span>
+                                  <span>
+                                    {ball.bowler} to {ball.striker}
                                   </span>
                                 </p>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ol>
+
+                                {commentary && commMeta && (
+                                  <p className="max-w-[68ch] pt-1 text-sm leading-relaxed text-[#1e293b]">
+                                    {commentary.text}{' '}
+                                    <span className={`ml-1 text-xs font-medium ${commMeta.className}`}>
+                                      — {commMeta.label}
+                                    </span>
+                                  </p>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
+
+                      {remainingOlderCount > 0 && (
+                        <div className="border-t border-[#e3e6e0] bg-[#f6f7f4] p-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setFeedLimit((n) => n + 20)}
+                            className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#d6dbd2] bg-white px-5 text-xs font-bold text-[#0e1520] transition hover:border-[#3f6212]/45 hover:bg-[#f4fbe0]"
+                          >
+                            Load older deliveries ({remainingOlderCount} more)
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </section>
 
-                {/* Editorial Match Pulse Rail (100% real cricket data, ZERO auth/diagnostics) */}
-                <aside className="space-y-8 border-t border-white/[0.08] pt-8 lg:sticky lg:top-20 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
-                  <div>
-                    <h3 className="font-display text-xl font-bold tracking-wide text-white">
+                {/* Light Editorial Match Pulse Rail */}
+                <aside className="space-y-6 lg:sticky lg:top-20">
+                  <div className="rounded-2xl border border-[#e3e6e0] bg-white p-5 shadow-xs">
+                    <h3 className="font-display text-2xl font-extrabold tracking-wide text-[#0e1520]">
                       Innings Snapshot
                     </h3>
-                    <dl className="mt-3 divide-y divide-white/[0.06] text-sm tabular-nums">
+                    <dl className="mt-3 divide-y divide-[#e3e6e0] text-sm tabular-nums">
                       <div className="flex items-center justify-between py-2.5">
-                        <dt className="text-slate-400">Top Batter</dt>
-                        <dd className="text-right font-semibold text-white">
+                        <dt className="text-[#4b5563]">Top Batter</dt>
+                        <dd className="text-right font-semibold text-[#0e1520]">
                           {topBatter ? (
                             <>
                               {topBatter.name}{' '}
-                              <span className="font-mono text-xs text-[#c6f135]">
+                              <span className="font-mono text-xs text-[#3f6212]">
                                 {topBatter.runs}({topBatter.balls})
                               </span>
                             </>
@@ -1655,12 +1697,12 @@ export default function App() {
                         </dd>
                       </div>
                       <div className="flex items-center justify-between py-2.5">
-                        <dt className="text-slate-400">Leading Bowler</dt>
-                        <dd className="text-right font-semibold text-white">
+                        <dt className="text-[#4b5563]">Leading Bowler</dt>
+                        <dd className="text-right font-semibold text-[#0e1520]">
                           {topBowler ? (
                             <>
                               {topBowler.name}{' '}
-                              <span className="font-mono text-xs text-amber-300">
+                              <span className="font-mono text-xs text-[#b45309]">
                                 {topBowler.wickets}/{topBowler.runsConceded}
                               </span>
                             </>
@@ -1670,14 +1712,14 @@ export default function App() {
                         </dd>
                       </div>
                       <div className="flex items-center justify-between py-2.5">
-                        <dt className="text-slate-400">Boundaries</dt>
-                        <dd className="font-mono text-xs text-slate-200">
+                        <dt className="text-[#4b5563]">Boundaries</dt>
+                        <dd className="font-mono text-xs font-semibold text-[#0e1520]">
                           {boundaryCount.fours} fours · {boundaryCount.sixes} sixes
                         </dd>
                       </div>
                       <div className="flex items-center justify-between py-2.5">
-                        <dt className="text-slate-400">Extras</dt>
-                        <dd className="font-mono text-xs text-slate-200">
+                        <dt className="text-[#4b5563]">Extras</dt>
+                        <dd className="font-mono text-xs font-semibold text-[#0e1520]">
                           {currentInn.extras.total} total
                         </dd>
                       </div>
@@ -1685,8 +1727,8 @@ export default function App() {
                   </div>
 
                   {currentInn.overSummaries.length > 0 && (
-                    <div>
-                      <h3 className="font-display text-xl font-bold tracking-wide text-white">
+                    <div className="rounded-2xl border border-[#e3e6e0] bg-white p-5 shadow-xs">
+                      <h3 className="font-display text-2xl font-extrabold tracking-wide text-[#0e1520]">
                         Over Momentum
                       </h3>
                       <div className="mt-3 space-y-2.5">
@@ -1695,22 +1737,22 @@ export default function App() {
                           return (
                             <div key={ov.over} className="space-y-1 tabular-nums">
                               <div className="flex items-center justify-between text-xs">
-                                <span className="text-slate-400">
+                                <span className="font-medium text-[#4b5563]">
                                   Over {ov.over}
                                   {ov.complete ? '' : ` (${ov.legalBalls}/6)`}
                                 </span>
-                                <span className="font-mono font-semibold text-white">
+                                <span className="font-mono font-semibold text-[#0e1520]">
                                   {ov.runs} runs{ov.wickets > 0 ? ` · ${ov.wickets}w` : ''}
                                 </span>
                               </div>
-                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                              <div className="h-2 w-full overflow-hidden rounded-full bg-[#ecefe8]">
                                 <div
                                   className={`h-full origin-left rounded-full transition-transform duration-300 ${
                                     ov.runs >= 11
-                                      ? 'bg-amber-400'
+                                      ? 'bg-amber-500'
                                       : ov.runs >= 6
-                                        ? 'bg-[#c6f135]'
-                                        : 'bg-slate-400'
+                                        ? 'bg-[#65a30d]'
+                                        : 'bg-[#94a3b8]'
                                   }`}
                                   style={{ transform: `scaleX(${Math.max(0.04, barPct / 100)})` }}
                                 />
@@ -1722,11 +1764,11 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="space-y-2.5 pt-2">
+                  <div className="space-y-2.5">
                     <button
                       type="button"
                       onClick={() => selectTab('predict', true)}
-                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#c6f135] px-4 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.99]"
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#c6f135] px-4 text-sm font-bold text-[#0e1520] transition hover:bg-[#b8e61e] active:scale-[0.99]"
                     >
                       <Target className="h-4 w-4" aria-hidden="true" />
                       Predict Next Over
@@ -1734,9 +1776,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => selectTab('chat', true)}
-                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-4 text-sm font-semibold text-white transition hover:border-white/25 hover:bg-white/[0.07]"
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#d6dbd2] bg-white px-4 text-sm font-semibold text-[#0e1520] transition hover:bg-[#ecefe8]"
                     >
-                      <MessageSquare className="h-4 w-4 text-[#c6f135]" aria-hidden="true" />
+                      <MessageSquare className="h-4 w-4 text-[#3f6212]" aria-hidden="true" />
                       Join Fan Zone
                     </button>
                   </div>
@@ -1806,10 +1848,10 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
+      {/* Mobile Fixed Light Bottom Navigation Bar */}
       <nav
         aria-label="Mobile match navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.09] bg-[#080c13]/95 backdrop-blur-md pb-safe md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e3e6e0] bg-white/95 backdrop-blur-md pb-safe md:hidden"
       >
         <div className="grid grid-cols-6">
           {TABS.map((tab) => {
@@ -1821,14 +1863,14 @@ export default function App() {
                 type="button"
                 aria-current={selected ? 'page' : undefined}
                 onClick={() => selectTab(tab.id, false)}
-                className={`relative flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-[10px] font-medium transition ${
-                  selected ? 'text-[#c6f135]' : 'text-slate-400 hover:text-slate-200'
+                className={`relative flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-xs font-semibold transition ${
+                  selected ? 'text-[#3f6212]' : 'text-[#64748b] hover:text-[#0e1520]'
                 }`}
               >
                 {selected && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-[#c6f135]"
+                    className="absolute inset-x-3 top-0 h-[3px] rounded-full bg-[#3f6212]"
                   />
                 )}
                 <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
@@ -1838,6 +1880,20 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Responsive Catch Me Up Bottom Sheet (mobile) / Centered Dialog (desktop) */}
+      <RecapCard
+        open={recapOpen}
+        recap={recap}
+        loading={recapLoading}
+        error={recapError}
+        triggerRef={catchMeUpBtnRef}
+        onDismiss={() => {
+          setRecapOpen(false);
+          setRecapError(null);
+        }}
+        onJumpToSeq={handleJumpToSeq}
+      />
 
       {/* Slide-Over Account & Admin Drawer */}
       <AccountDrawer

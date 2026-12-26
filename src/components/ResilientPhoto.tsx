@@ -90,13 +90,13 @@ export function PlayerAvatar({ name, accent = 'neutral', size = 'sm' }: PlayerAv
   const [failed, setFailed] = useState(false);
   const portraitUrl = VERIFIED_PLAYER_PORTRAITS[name];
 
-  const dims = size === 'md' ? 'h-9 w-9 text-xs' : 'h-7 w-7 text-[10px]';
+  const dims = size === 'md' ? 'h-9 w-9 text-xs' : 'h-7 w-7 text-xs';
   const tone =
     accent === 'lime'
-      ? 'border-[#c6f135]/45 bg-[#c6f135]/14 text-[#e6fc8f]'
+      ? 'border-[#3f6212]/35 bg-[#c6f135]/28 text-[#2f4b0c]'
       : accent === 'amber'
-        ? 'border-amber-400/35 bg-amber-400/12 text-amber-200'
-        : 'border-white/10 bg-white/[0.06] text-slate-200';
+        ? 'border-[#b45309]/30 bg-amber-50 text-[#92400e]'
+        : 'border-[#e3e6e0] bg-[#ecefe8] text-[#0e1520]';
 
   if (portraitUrl && !failed) {
     return (
@@ -107,7 +107,7 @@ export function PlayerAvatar({ name, accent = 'neutral', size = 'sm' }: PlayerAv
         decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className={`${dims} shrink-0 rounded-full border border-white/15 object-cover object-top`}
+        className={`${dims} shrink-0 rounded-full border border-[#e3e6e0] object-cover object-top`}
       />
     );
   }
