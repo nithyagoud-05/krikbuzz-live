@@ -2,8 +2,8 @@ import type { Collection } from 'mongodb';
 import type { UserDoc } from './db.ts';
 
 /**
- * Exact user IDs observed on GET https://krikbuzz-live-aa9x.onrender.com/api/matches/demo/leaderboard
- * on 2026-12-26 (all displayed as "P2 Tester", 3 pts, 0 exact, 1 scored over).
+ * Exact contract-test user IDs observed on GET https://krikbuzz-live-aa9x.onrender.com/api/matches/demo/leaderboard
+ * on 2026-12-26 (six prior "P2 Tester" accounts plus one created during local contract test verification).
  */
 export const VERIFIED_P2_TEST_USER_IDS = [
   '1730a8b2-d062-4b30-bf46-ca252792a52b',
@@ -12,6 +12,7 @@ export const VERIFIED_P2_TEST_USER_IDS = [
   'b12972ff-4d71-4897-9fce-e8ecf8f09c8d',
   'c2f8f26c-85c9-459d-809f-2ba226521b5d',
   'cad465db-5aeb-45a8-961b-c4a803611064',
+  '10f4a928-0e08-469a-90fd-3817f79928ed',
 ] as const;
 
 const EXCLUDED_LEADERBOARD_USER_ID_SET: ReadonlySet<string> = new Set(VERIFIED_P2_TEST_USER_IDS);

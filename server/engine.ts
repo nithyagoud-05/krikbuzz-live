@@ -10,6 +10,15 @@ import { getCollections, isDbReady, withTransaction } from './db.ts';
 import type { MatchRecord, SimulatorState } from './db.ts';
 import { env } from './env.ts';
 import { enqueueCommentary } from './commentary.ts';
+import {
+  DEFAULT_SIM_LEASE_TTL_MS,
+  StaleLeaseError,
+  buildSimLeaseFenceFilter,
+  isLeaseValidForGuard,
+  releaseSimLease,
+  tryAcquireOrRenewSimLease,
+} from './lease.ts';
+import type { SimLeaseGuard } from './lease.ts';
 import { recoverUnscoredOvers, scoreOverPredictions } from './predictions.ts';
 import type { RecoveryResult, ScoredOverResult } from './predictions.ts';
 
@@ -75,6 +84,35 @@ const RECOVERY_BACKOFF_MS = 10_000;
 let lastRecoveryAttemptMs = 0;
 let demoTimer: ReturnType<typeof setInterval> | null = null;
 let engineStopped = false;
+const processOwnerId = crypto.randomUUID();
+const leaderState: {
+  isLeader: boolean;
+  fencingToken: number | null;
+  leaseUntilMs: number | null;
+} = {
+  isLeader: false,
+  fencingToken: null,
+  leaseUntilMs: null,
+};
+
+export function getSimulatorOwnerId(): string {
+  return processOwnerId;
+}
+
+export function getSimulatorLeaderStatus(nowMs = Date.now()): {
+  isLeader: boolean;
+  fencingToken: number | null;
+  leaseRemainingMs: number;
+} {
+  const remainingMs = leaderState.leaseUntilMs !== null
+    ? Math.max(0, leaderState.leaseUntilMs - nowMs)
+    : 0;
+  return {
+    isLeader: leaderState.isLeader && remainingMs > 0,
+    fencingToken: leaderState.fencingToken,
+    leaseRemainingMs: remainingMs,
+  };
+}
 
 function pendingOverKey(matchId: string, runId: string, innings: 1 | 2, over: number): string {
   return `${matchId}:${runId}:${innings}:${over}`;
@@ -387,9 +425,12 @@ export async function listMatchSummaries(): Promise<MatchSummary[]> {
 export async function generateNextBall(
   matchId: string,
   custom?: CustomDeliveryInput,
-  options?: { ignorePause?: boolean },
+  options?: { ignorePause?: boolean; leaseGuard?: SimLeaseGuard },
 ): Promise<BallDoc | null> {
   if (!isDbReady()) return null;
+
+  const leaseGuard = options?.leaseGuard;
+  const nowFn = leaseGuard?.now ?? Date.now;
 
   return enqueueMatchWrite(matchId, async () => {
     const { matches, balls, overs } = getCollections();
@@ -405,16 +446,32 @@ export async function generateNextBall(
         throw new Error(`Match "${matchId}" not found.`);
       }
 
+      if (leaseGuard) {
+        const readNowMs = nowFn();
+        if (!match.simState.simActive) {
+          return { publishedBall: null, prunePayload: null, overToScore: null };
+        }
+        if (!isLeaseValidForGuard(match.simLease, leaseGuard, readNowMs)) {
+          throw new StaleLeaseError();
+        }
+      }
+
       const sim: SimulatorState = { ...match.simState, completedRuns: [...match.simState.completedRuns] };
 
       // Brief pause between innings or between completed loops so viewers see the transition.
       if (!options?.ignorePause && !custom && sim.pauseTicks > 0) {
         sim.pauseTicks -= 1;
-        await matches.updateOne(
-          { id: matchId },
+        const pauseFilter = leaseGuard
+          ? buildSimLeaseFenceFilter(matchId, leaseGuard, nowFn())
+          : { id: matchId };
+        const pauseRes = await matches.updateOne(
+          pauseFilter,
           { $set: { simState: sim, updatedAt: new Date().toISOString() } },
           { session },
         );
+        if (leaseGuard && pauseRes.matchedCount !== 1) {
+          throw new StaleLeaseError();
+        }
         return { publishedBall: null, prunePayload: null, overToScore: null };
       }
 
@@ -577,11 +634,18 @@ export async function generateNextBall(
         }
       }
 
-      await matches.updateOne(
-        { id: matchId },
+      const commitFilter = leaseGuard
+        ? buildSimLeaseFenceFilter(matchId, leaseGuard, nowFn())
+        : { id: matchId };
+      const updateRes = await matches.updateOne(
+        commitFilter,
         { $set: { simState: sim, updatedAt: nowIso } },
         { session },
       );
+      if (leaseGuard && updateRes.matchedCount !== 1) {
+        // Throws inside transaction so overs lock and ball insert are rolled back atomically.
+        throw new StaleLeaseError();
+      }
 
       return { publishedBall: ballDoc, prunePayload, overToScore };
     });
@@ -692,18 +756,106 @@ export async function forceNextRun(matchId: string): Promise<MatchSummary | null
   });
 }
 
+export async function executeSimulatorTickWithLease(deps: {
+  matchId: string;
+  ownerId: string;
+  nowMs?: number;
+  ttlMs?: number;
+  isActive: () => Promise<boolean>;
+  acquireLease: (matchId: string, ownerId: string, nowMs: number, ttlMs: number) => ReturnType<typeof tryAcquireOrRenewSimLease>;
+  generateBall: (matchId: string, leaseGuard: SimLeaseGuard) => Promise<BallDoc | null>;
+}): Promise<'skipped_inactive' | 'skipped_not_leader' | 'lost_lease' | 'ticked'> {
+  const active = await deps.isActive();
+  if (!active) return 'skipped_inactive';
+
+  const nowMs = deps.nowMs ?? Date.now();
+  const ttlMs = deps.ttlMs ?? DEFAULT_SIM_LEASE_TTL_MS;
+  const lease = await deps.acquireLease(deps.matchId, deps.ownerId, nowMs, ttlMs);
+  if (!lease.acquired) {
+    return 'skipped_not_leader';
+  }
+
+  try {
+    await deps.generateBall(deps.matchId, {
+      ownerId: lease.ownerId,
+      fencingToken: lease.fencingToken,
+      now: deps.nowMs !== undefined ? () => nowMs : Date.now,
+    });
+    return 'ticked';
+  } catch (err) {
+    if (err instanceof StaleLeaseError) {
+      return 'lost_lease';
+    }
+    throw err;
+  }
+}
+
+export async function releaseDemoSimulatorLease(): Promise<void> {
+  if (!isDbReady()) {
+    leaderState.isLeader = false;
+    leaderState.leaseUntilMs = null;
+    return;
+  }
+  try {
+    const { matches } = getCollections();
+    await releaseSimLease(matches, DEMO_MATCH_ID, processOwnerId);
+  } catch (err) {
+    console.warn('[engine] Failed to release simulator lease on shutdown:', err instanceof Error ? err.message : err);
+  } finally {
+    leaderState.isLeader = false;
+    leaderState.leaseUntilMs = null;
+  }
+}
+
 export function startDemoSimulator(): void {
   if (demoTimer || engineStopped) return;
-  console.log(`[engine] Starting demo simulator loop (${env.simIntervalMs}ms interval).`);
+  console.log(
+    `[engine] Starting demo simulator loop (${env.simIntervalMs}ms interval, lease TTL ${DEFAULT_SIM_LEASE_TTL_MS}ms).`,
+  );
   demoTimer = setInterval(() => {
-    if (engineStopped || !isDbReady()) return;
+    if (engineStopped || !isDbReady()) {
+      leaderState.isLeader = false;
+      leaderState.leaseUntilMs = null;
+      return;
+    }
     void (async () => {
       try {
         const { matches } = getCollections();
-        const match = await matches.findOne({ id: DEMO_MATCH_ID }, { projection: { 'simState.simActive': 1 } });
-        if (!match || !match.simState.simActive) return;
-        await generateNextBall(DEMO_MATCH_ID);
+        const outcome = await executeSimulatorTickWithLease({
+          matchId: DEMO_MATCH_ID,
+          ownerId: processOwnerId,
+          ttlMs: DEFAULT_SIM_LEASE_TTL_MS,
+          isActive: async () => {
+            const match = await matches.findOne(
+              { id: DEMO_MATCH_ID },
+              { projection: { 'simState.simActive': 1 } },
+            );
+            return Boolean(match?.simState.simActive);
+          },
+          acquireLease: async (matchId, ownerId, nowMs, ttlMs) => {
+            const lease = await tryAcquireOrRenewSimLease(matches, matchId, ownerId, nowMs, ttlMs);
+            if (lease.acquired) {
+              leaderState.isLeader = true;
+              leaderState.fencingToken = lease.fencingToken;
+              leaderState.leaseUntilMs = lease.leaseUntilMs;
+            } else {
+              leaderState.isLeader = false;
+              leaderState.leaseUntilMs = null;
+            }
+            return lease;
+          },
+          generateBall: (matchId, leaseGuard) =>
+            generateNextBall(matchId, undefined, { leaseGuard }),
+        });
+        if (outcome === 'lost_lease') {
+          leaderState.isLeader = false;
+          leaderState.leaseUntilMs = null;
+          console.warn('[engine] Simulator lost leadership mid-tick; aborted commit cleanly.');
+        }
       } catch (err) {
+        // Fail closed on DB/leadership errors: never fall back to unprotected ticks.
+        leaderState.isLeader = false;
+        leaderState.leaseUntilMs = null;
         console.error('[engine] Simulator tick error:', err);
       }
     })();

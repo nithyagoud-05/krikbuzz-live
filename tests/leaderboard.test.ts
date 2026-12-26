@@ -352,7 +352,9 @@ function createInMemoryUsersCollection(
   };
 }
 
-test('targeted P2 cleanup flags only the six verified synthetic accounts, is idempotent, preserves genuine fan accounts, and keeps competition ranking exact', async () => {
+test('targeted P2 cleanup flags only the seven verified synthetic accounts, is idempotent, preserves genuine fan accounts, and keeps competition ranking exact', async () => {
+  const expectedCount = VERIFIED_P2_TEST_USER_IDS.length;
+  assert.equal(expectedCount, 7);
   const users: Array<{ id: string; email: string; name: string; isTestAccount?: boolean }> = [
     ...VERIFIED_P2_TEST_USER_IDS.map((id, idx) => ({
       id,
@@ -366,26 +368,26 @@ test('targeted P2 cleanup flags only the six verified synthetic accounts, is ide
     { id: 'u-fan-4', email: 'rohit.real@example.com', name: 'P2 Tester' },
   ];
 
-  // Dry-run must verify all 6 without issuing any update
+  // Dry-run must verify all 7 without issuing any update
   const memUsers = createInMemoryUsersCollection(users);
   const dryRun = await flagVerifiedP2TestAccounts(memUsers as unknown as Parameters<typeof flagVerifiedP2TestAccounts>[0], {
     apply: false,
   });
   assert.equal(dryRun.ok, true);
   assert.equal(dryRun.applied, false);
-  assert.equal(dryRun.verifiedCount, 6);
-  assert.equal(dryRun.wouldModifyIds.length, 6);
+  assert.equal(dryRun.verifiedCount, expectedCount);
+  assert.equal(dryRun.wouldModifyIds.length, expectedCount);
   assert.equal(memUsers.getUpdateCalls(), 0);
   assert.ok(P2_TEST_EMAIL_PATTERN.test(users[0].email));
 
-  // Apply run flags ONLY the 6 verified accounts
+  // Apply run flags ONLY the 7 verified accounts
   const applied = await flagVerifiedP2TestAccounts(memUsers as unknown as Parameters<typeof flagVerifiedP2TestAccounts>[0], {
     apply: true,
   });
   assert.equal(applied.ok, true);
   assert.equal(applied.applied, true);
-  assert.equal(applied.matchedCount, 6);
-  assert.equal(applied.modifiedCount, 6);
+  assert.equal(applied.matchedCount, expectedCount);
+  assert.equal(applied.modifiedCount, expectedCount);
   assert.equal(memUsers.getUpdateCalls(), 1);
 
   // Genuine accounts (including "fan" emails and matching display name) are untouched
@@ -402,10 +404,10 @@ test('targeted P2 cleanup flags only the six verified synthetic accounts, is ide
   assert.equal(repeat.applied, false);
   assert.equal(repeat.modifiedCount, 0);
   assert.equal(repeat.wouldModifyIds.length, 0);
-  assert.equal(repeat.alreadyFlaggedIds.length, 6);
+  assert.equal(repeat.alreadyFlaggedIds.length, expectedCount);
   assert.equal(memUsers.getUpdateCalls(), 1);
 
-  // Leaderboard excludes the 6 flagged accounts while keeping genuine users with exact competition ranking
+  // Leaderboard excludes the 7 flagged accounts while keeping genuine users with exact competition ranking
   const predictions: PredictionDoc[] = [
     ...VERIFIED_P2_TEST_USER_IDS.map((userId) => makePrediction({ userId, points: 3, exactHit: false })),
     makePrediction({ userId: 'u-fan-1', points: 13, exactHit: true }),
@@ -428,7 +430,7 @@ test('targeted P2 cleanup flags only the six verified synthetic accounts, is ide
     ],
   );
   // Predictions are never deleted
-  assert.equal(predictions.length, 10);
+  assert.equal(predictions.length, expectedCount + 4);
 });
 
 test('targeted P2 cleanup aborts with zero writes if any verified ID fails email pattern or is missing', async () => {
@@ -449,7 +451,7 @@ test('targeted P2 cleanup aborts with zero writes if any verified ID fails email
   assert.equal(resMismatch.mismatches.length, 1);
   assert.equal(resMismatch.mismatches[0].id, VERIFIED_P2_TEST_USER_IDS[2]);
 
-  const usersMissing = usersMismatch.slice(0, 5).map((u, idx) => ({
+  const usersMissing = usersMismatch.slice(0, -1).map((u, idx) => ({
     ...u,
     email: `p2-fan-176670000000${idx}@example.com`,
   }));
@@ -463,17 +465,21 @@ test('targeted P2 cleanup aborts with zero writes if any verified ID fails email
   assert.equal(resMissing.modifiedCount, 0);
   assert.equal(memMissing.getUpdateCalls(), 0);
   assert.equal(resMissing.mismatches.length, 1);
-  assert.equal(resMissing.mismatches[0].id, VERIFIED_P2_TEST_USER_IDS[5]);
+  assert.equal(resMissing.mismatches[0].id, VERIFIED_P2_TEST_USER_IDS[VERIFIED_P2_TEST_USER_IDS.length - 1]);
 });
 
-test('code-only leaderboard exclusion removes only the six exact contract-test UUIDs without DB flags, keeps test-looking genuine users, and preserves competition ranking', async () => {
+test('code-only leaderboard exclusion removes only the seven exact contract-test UUIDs without DB flags, keeps test-looking genuine users, and preserves competition ranking', async () => {
   const exactExcluded = [...VERIFIED_P2_TEST_USER_IDS];
+  assert.ok(
+    exactExcluded.includes('10f4a928-0e08-469a-90fd-3817f79928ed'),
+    'Newly discovered contract-test UUID must be excluded',
+  );
   const predictions: PredictionDoc[] = [
-    // Six exact known contract-test accounts (NO isTestAccount flag set)
-    ...exactExcluded.map((userId) => makePrediction({ userId, points: 3, exactHit: false })),
+    // Seven exact known contract-test accounts (NO isTestAccount flag set)
+    ...exactExcluded.map((userId) => makePrediction({ userId, points: userId === '10f4a928-0e08-469a-90fd-3817f79928ed' ? 10 : 3, exactHit: userId === '10f4a928-0e08-469a-90fd-3817f79928ed' })),
     // Genuine fan account
     makePrediction({ userId: 'u-genuine-1', points: 13, exactHit: true, scoredAt: '2026-12-26T01:00:00.000Z' }),
-    // Test-looking accounts whose IDs are NOT in the exact six UUID allowlist (must remain visible)
+    // Test-looking accounts whose IDs are NOT in the exact seven UUID list (must remain visible)
     makePrediction({ userId: 'u-other-p2-name', points: 10, exactHit: true }),
     makePrediction({ userId: 'u-other-p2-email', points: 10, exactHit: true }),
     // UUID differing by one character from the first excluded UUID (must remain visible)
@@ -490,12 +496,12 @@ test('code-only leaderboard exclusion removes only the six exact contract-test U
 
   const { cols, getLastPipeline } = createInMemoryLeaderboardCols(predictions, users);
 
-  // Even with excludeTestAccounts: false, the six exact UUIDs are excluded before ranking.
+  // Even with excludeTestAccounts: false, the seven exact UUIDs are excluded before ranking.
   const board = await getMatchLeaderboardWithCollections(cols, 'demo', {
     excludeTestAccounts: false,
   });
 
-  // Verify MongoDB $match stage itself excludes only the exact six UUIDs.
+  // Verify MongoDB $match stage itself excludes only the exact seven UUIDs.
   const matchStage = getLastPipeline()[0] as {
     $match?: { userId?: { $nin?: string[] } };
   };
@@ -520,7 +526,7 @@ test('code-only leaderboard exclusion removes only the six exact contract-test U
   );
 
   // No predictions or users were deleted or mutated.
-  assert.equal(predictions.length, 10);
-  assert.equal(users.length, 10);
+  assert.equal(predictions.length, exactExcluded.length + 4);
+  assert.equal(users.length, exactExcluded.length + 4);
 });
 

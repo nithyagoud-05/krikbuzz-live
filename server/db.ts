@@ -35,6 +35,12 @@ export interface SimulatorState {
   simActive: boolean;
 }
 
+export interface SimLeaseDoc {
+  ownerId: string;
+  fencingToken: number;
+  leaseUntilMs: number;
+}
+
 export interface MatchRecord {
   id: string;
   title: string;
@@ -45,6 +51,7 @@ export interface MatchRecord {
   maxOvers: number;
   wicketsLimit: number;
   simState: SimulatorState;
+  simLease?: SimLeaseDoc | null;
   updatedAt: string;
 }
 

@@ -9,6 +9,7 @@ import {
   DEMO_MATCH_ID,
   ensureDemoMatch,
   recoverUnscoredMatchOvers,
+  releaseDemoSimulatorLease,
   startDemoSimulator,
   stopDemoSimulator,
 } from './server/engine.ts';
@@ -123,6 +124,7 @@ async function bootstrap(): Promise<void> {
     shuttingDown = true;
     console.log(`[server] Received ${signal}, shutting down gracefully...`);
     stopDemoSimulator();
+    await releaseDemoSimulatorLease();
     await closeWebSocketGateway();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await closeMongo();

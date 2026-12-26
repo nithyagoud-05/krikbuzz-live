@@ -27,6 +27,7 @@ import {
   generateNextBall,
   getEarliestRetainedSeq,
   getMatchSummary,
+  getSimulatorLeaderStatus,
   isSimulatorLoopRunning,
   listMatchSummaries,
   setSimulatorActive,
@@ -176,6 +177,7 @@ export function createApiRouter(): express.Router {
       indexesReady: dbStatus.indexesReady,
       replicaSetReady: dbStatus.replicaSetReady,
       simLoopRunning: isSimulatorLoopRunning(),
+      simulatorLeader: getSimulatorLeaderStatus(),
       connectedClients: getConnectedClientCount(),
       configured: {
         mongodb: Boolean(env.mongodbUri),
