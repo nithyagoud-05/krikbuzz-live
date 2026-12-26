@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Scorecard } from '../../shared/cricket.ts';
+import { PlayerAvatar } from './ResilientPhoto.tsx';
 import { SummaryCard } from './SummaryCard.tsx';
 
 interface ScorecardViewProps {
@@ -90,14 +91,23 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
                     return (
                       <tr key={b.name} className="transition hover:bg-white/[0.025]">
                         <td className="px-5 py-3">
-                          <div className="text-sm font-semibold text-white">
-                            {b.name}
-                            {isStriker && (
-                              <span className="ml-1 text-[#c6f135]">*</span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-slate-500">
-                            {b.out ? b.dismissal : 'not out'}
+                          <div className="flex items-center gap-2.5">
+                            <PlayerAvatar
+                              name={b.name}
+                              accent={isStriker ? 'lime' : 'neutral'}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-white">
+                                {b.name}
+                                {isStriker && (
+                                  <span className="ml-1 text-[#c6f135]">*</span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-500">
+                                {b.out ? b.dismissal : 'not out'}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="px-3 py-3 text-right font-mono text-sm font-bold text-white">
@@ -142,7 +152,16 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
                 <tbody className="divide-y divide-white/[0.05] tabular-nums">
                   {activeInnings.bowlers.map((bw) => (
                     <tr key={bw.name} className="transition hover:bg-white/[0.025]">
-                      <td className="px-5 py-3 text-sm font-semibold text-white">{bw.name}</td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <PlayerAvatar
+                            name={bw.name}
+                            accent={bw.wickets > 0 ? 'amber' : 'neutral'}
+                            size="sm"
+                          />
+                          <span className="text-sm font-semibold text-white">{bw.name}</span>
+                        </div>
+                      </td>
                       <td className="px-3 py-3 text-right font-mono text-slate-300">{bw.overs}</td>
                       <td className="px-3 py-3 text-right font-mono text-slate-200">
                         {bw.runsConceded}

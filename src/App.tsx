@@ -30,12 +30,14 @@ import type {
   RecapResponse,
   WsServerMessage,
 } from '../shared/cricket.ts';
+import heroBatsmanAction from './assets/images/hero_batsman_action_1798267494388.jpg';
 import stadiumBackdrop from './assets/images/stadium_night_backdrop_1798266720544.jpg';
 import { AskPanel } from './components/AskPanel.tsx';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { LeaderboardPanel } from './components/LeaderboardPanel.tsx';
 import { PredictPanel } from './components/PredictPanel.tsx';
 import { RecapCard } from './components/RecapCard.tsx';
+import { PlayerAvatar, ResilientPhoto } from './components/ResilientPhoto.tsx';
 import { ScorecardView } from './components/ScorecardView.tsx';
 import { apiFetch, buildWsUrl } from './lib/api.ts';
 
@@ -892,16 +894,21 @@ export default function App() {
             aria-label="Live match scoreboard"
             className="kb-hero-surface relative overflow-hidden rounded-2xl"
           >
-            {/* Atmospheric stadium night backdrop */}
-            <img
-              src={stadiumBackdrop}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full scale-[1.06] object-cover object-center opacity-[0.28] select-none"
+            {/* Dramatic cricket batsman action photograph with local stadium fallback */}
+            <ResilientPhoto
+              src={heroBatsmanAction}
+              fallbackSrc={stadiumBackdrop}
+              alt="Cricket batsman playing a lofted drive under night stadium floodlights"
+              loading="eager"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[74%_28%] opacity-[0.68] select-none sm:object-[78%_26%] sm:opacity-[0.76]"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#090d14]/88 via-[#0d1420]/82 to-[#090d14]/94"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090d14]/95 via-[#0b1019]/80 to-[#090d14]/40"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090d14]/95 via-transparent to-[#090d14]/55"
             />
             <div
               aria-hidden="true"
@@ -1079,24 +1086,39 @@ export default function App() {
 
               {/* Active Crease Players */}
               {currentInn.currentStriker && (
-                <div className="mt-5 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 text-xs sm:grid-cols-3">
-                  <div className="flex items-center justify-between sm:block">
-                    <span className="text-slate-500">Striker</span>
-                    <div className="font-semibold text-white sm:mt-0.5 sm:text-sm">
-                      {currentInn.currentStriker}
-                      <span className="ml-1 text-[#c6f135]">*</span>
+                <div className="mt-5 grid grid-cols-1 gap-3 border-t border-white/[0.1] pt-4 text-xs sm:grid-cols-3">
+                  <div className="flex items-center justify-between gap-2.5 sm:justify-start">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <PlayerAvatar name={currentInn.currentStriker} accent="lime" size="md" />
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-slate-400">Striker</span>
+                        <div className="truncate font-semibold text-white sm:text-sm">
+                          {currentInn.currentStriker}
+                          <span className="ml-1 text-[#c6f135]">*</span>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between sm:block">
-                    <span className="text-slate-500">Non-striker</span>
-                    <div className="font-medium text-slate-200 sm:mt-0.5 sm:text-sm">
-                      {currentInn.currentNonStriker}
+                  <div className="flex items-center justify-between gap-2.5 sm:justify-start">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <PlayerAvatar name={currentInn.currentNonStriker ?? 'N'} size="md" />
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-slate-400">Non-striker</span>
+                        <div className="truncate font-medium text-slate-200 sm:text-sm">
+                          {currentInn.currentNonStriker}
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between sm:block">
-                    <span className="text-slate-500">Bowler</span>
-                    <div className="font-medium text-slate-200 sm:mt-0.5 sm:text-sm">
-                      {currentInn.currentBowler}
+                  <div className="flex items-center justify-between gap-2.5 sm:justify-start">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <PlayerAvatar name={currentInn.currentBowler ?? 'B'} accent="amber" size="md" />
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-slate-400">Bowler</span>
+                        <div className="truncate font-medium text-slate-200 sm:text-sm">
+                          {currentInn.currentBowler}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>

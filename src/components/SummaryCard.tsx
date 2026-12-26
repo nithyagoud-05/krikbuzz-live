@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import type { InningsSummaryResponse } from '../../shared/cricket.ts';
+import matchCelebrationBanner from '../assets/images/match_celebration_banner_1798267493764.jpg';
 import { apiFetch } from '../lib/api.ts';
+import { ResilientPhoto } from './ResilientPhoto.tsx';
 
 interface SummaryCardProps {
   matchId: string;
@@ -58,22 +60,32 @@ export function SummaryCard({ matchId, innings, dbReady, onJumpToSeq }: SummaryC
         : 'text-slate-400';
 
   return (
-    <section className="kb-surface rounded-2xl p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+    <section className="kb-surface overflow-hidden rounded-2xl">
+      <div className="relative flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
+        <ResilientPhoto
+          src={matchCelebrationBanner}
+          alt="Cricket team celebrating a key moment under floodlights"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[50%_38%] opacity-[0.34] select-none"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#101621]/92 via-[#101621]/78 to-[#101621]/88"
+        />
+
+        <div className="relative flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <Sparkles className="h-4 w-4 shrink-0 text-[#c6f135]" aria-hidden="true" />
           <h3 className="font-display text-lg font-bold tracking-wide text-white">
             Innings {innings} Summary
           </h3>
           {summary && !summary.unavailable && (
             <>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
               <span className={`text-xs font-medium ${sourceColor}`}>{sourceLabel}</span>
             </>
           )}
           {summary && !summary.unavailable && !summary.completed && (
             <>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
               <span className="text-xs font-medium text-amber-300">In progress</span>
             </>
           )}
@@ -83,12 +95,14 @@ export function SummaryCard({ matchId, innings, dbReady, onJumpToSeq }: SummaryC
           type="button"
           onClick={() => void loadSummary()}
           disabled={loading}
-          className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50"
+          className="relative inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-[#090d14]/65 px-3 text-xs font-medium text-slate-200 backdrop-blur-sm transition hover:border-white/30 hover:bg-[#090d14]/85 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Update
         </button>
       </div>
+
+      <div className="p-5 pt-4">
 
       {error && (
         <p role="alert" className="mt-3 text-xs font-medium text-rose-300">
@@ -162,6 +176,7 @@ export function SummaryCard({ matchId, innings, dbReady, onJumpToSeq }: SummaryC
           )}
         </div>
       ) : null}
+      </div>
     </section>
   );
 }

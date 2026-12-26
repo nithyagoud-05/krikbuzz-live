@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, MessageSquare, RotateCcw, Send, ShieldAlert } from 'lucide-react';
 import type { ChatMessage } from '../../shared/cricket.ts';
+import fanCrowdStands from '../assets/images/fan_crowd_stands_1798267493528.jpg';
 import { apiFetch } from '../lib/api.ts';
+import { ResilientPhoto } from './ResilientPhoto.tsx';
 
 interface ChatPanelProps {
   matchId: string;
@@ -123,22 +125,43 @@ export function ChatPanel({
 
   return (
     <section className="kb-surface flex flex-col overflow-hidden rounded-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3.5">
-        <div className="flex items-center gap-2">
+      <div className="relative flex flex-wrap items-center justify-between gap-2 overflow-hidden border-b border-white/[0.08] px-5 py-4">
+        <ResilientPhoto
+          src={fanCrowdStands}
+          alt="Packed cricket stadium crowd cheering under night floodlights"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[50%_62%] opacity-[0.45] select-none"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090d14]/92 via-[#0e1522]/78 to-[#090d14]/88"
+        />
+
+        <div className="relative flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-[#c6f135]" aria-hidden="true" />
           <h2 className="font-display text-xl font-bold tracking-wide text-white">
             Fan Chat
           </h2>
         </div>
-        <span className="text-xs text-slate-500">Moderated · 5 msgs / 10s</span>
+        <span className="relative text-xs text-slate-300">Moderated · 5 msgs / 10s</span>
       </div>
 
-      <div
-        role="log"
-        aria-live="polite"
-        aria-label="Fan chat messages"
-        className="h-[360px] space-y-3.5 overflow-y-auto px-4 py-4 sm:px-5"
-      >
+      <div className="relative">
+        <ResilientPhoto
+          src={fanCrowdStands}
+          alt=""
+          ariaHidden
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom opacity-[0.09] select-none"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#101621]/90 via-[#101621]/78 to-[#0b1019]/92"
+        />
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label="Fan chat messages"
+          className="relative h-[360px] space-y-3.5 overflow-y-auto px-4 py-4 sm:px-5"
+        >
         {loading ? (
           <div className="space-y-3 py-4">
             <div className="h-10 w-2/3 rounded-xl bg-white/[0.05] animate-skeleton" />
@@ -200,6 +223,7 @@ export function ChatPanel({
           })
         )}
         <div ref={listEndRef} />
+        </div>
       </div>
 
       {notice && (
