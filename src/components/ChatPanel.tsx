@@ -115,14 +115,24 @@ export function ChatPanel({
       }
       if (res.status === 503 || data.held) {
         const waitSec =
-          typeof data.retryAfterSec === 'number' && data.retryAfterSec > 0
+          typeof data.retryAfterSec === 'number' && data.retryAfterSec > 0 && data.retryAfterSec <= 60
             ? Math.ceil(data.retryAfterSec)
+            : null;
+        const heldReason =
+          typeof data.error === 'string' && data.error.trim()
+            ? data.error.trim()
             : null;
         setText((prev) => (prev.trim() ? prev : trimmed));
         setNotice({
           kind: 'held',
-          text: "Chat moderation is temporarily unavailable. Your message hasn't been posted.",
-          ...(waitSec ? { detail: `Suggested retry wait: ~${waitSec}s.` } : {}),
+          text: "Your message wasn't posted right now.",
+          detail: heldReason
+            ? waitSec
+              ? `${heldReason} You can retry in ~${waitSec}s.`
+              : heldReason
+            : waitSec
+              ? `Chat moderation is temporarily unavailable. You can retry in ~${waitSec}s.`
+              : 'Chat moderation is temporarily unavailable. Please try rephrasing or try again shortly.',
           retryText: trimmed,
         });
         return;

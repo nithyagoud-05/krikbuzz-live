@@ -58,8 +58,8 @@ export interface FlagP2TestAccountsResult {
 export type MinimalUsersCollection = Pick<Collection<UserDoc>, 'find' | 'updateMany'>;
 
 /**
- * Verifies the exact six synthetic P2 Tester IDs against the expected email pattern
- * and display name, and (only when apply=true AND all six pass) marks them with
+ * Verifies the exact seven synthetic P2 Tester IDs against the expected email pattern
+ * and display name, and (only when apply=true AND all seven pass) marks them with
  * `isTestAccount: true` without deleting any users, predictions, or history.
  *
  * Never projects, reads, or returns password hashes, tokens, or secrets.

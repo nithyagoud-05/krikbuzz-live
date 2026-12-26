@@ -154,14 +154,24 @@ test('commentary 429 circuit breaker opens, skips Gemini during cooldown, keeps 
   assert.equal(breaker.getStatus(now).consecutiveTrips, 0);
 });
 
-test('chat moderation remains strictly fail-closed when Gemini returns 429 or fails', async () => {
-  const rateLimitedMod = await moderateChatMessage('Great bowling spell today!', {
+test('chat moderation uses genuine fail-closed local fallback during 429 and rejects when no fallback is available', async () => {
+  const safeDuringOutage = await moderateChatMessage('Great bowling spell today!', {
     mode: 'auto',
     moderator: async () => {
       throw Object.assign(new Error('429 quota exceeded'), { status: 429 });
     },
   });
-  assert.equal(rateLimitedMod.verdict, 'unavailable', 'Must never allow unmoderated message on 429');
+  assert.equal(safeDuringOutage.verdict, 'allow');
+  assert.equal(safeDuringOutage.source, 'local_fallback');
+
+  const noFallbackMod = await moderateChatMessage('Great bowling spell today!', {
+    mode: 'auto',
+    allowLocalFallback: false,
+    moderator: async () => {
+      throw Object.assign(new Error('429 quota exceeded'), { status: 429 });
+    },
+  });
+  assert.equal(noFallbackMod.verdict, 'unavailable', 'Must fail closed when no safe fallback is available');
 
   const abusiveDuringOutage = await moderateChatMessage('you are an asshole', {
     mode: 'auto',

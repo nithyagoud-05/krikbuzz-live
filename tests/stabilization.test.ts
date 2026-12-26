@@ -9,8 +9,10 @@ import {
 } from '../server/ask.ts';
 import {
   checkChatRateLimit,
+  createModerationCircuitBreaker,
   moderateChatMessage,
   resetChatRateLimit,
+  resetModerationCircuitBreaker,
   runGeminiModerationWithQuota,
 } from '../server/chat.ts';
 import {
@@ -99,11 +101,13 @@ describe('Ask historical & external scope guard', () => {
 describe('Chat moderation quota cooldown & rate limiting', () => {
   beforeEach(() => {
     clearGeminiQuotaCooldown();
+    resetModerationCircuitBreaker();
     resetChatRateLimit();
   });
 
   afterEach(() => {
     clearGeminiQuotaCooldown();
+    resetModerationCircuitBreaker();
     resetChatRateLimit();
   });
 
@@ -124,8 +128,9 @@ describe('Chat moderation quota cooldown & rate limiting', () => {
     assert.equal(ruleRejected.verdict, 'reject');
   });
 
-  it('trips shared quota cooldown on 429, short-circuits subsequent calls, and recovers after expiry', async () => {
+  it('trips independent moderation breaker on 429, serves safe fallback without poisoning commentary quota, and recovers', async () => {
     const t0 = 1_700_000_000_000;
+    const breaker = createModerationCircuitBreaker(15_000, 120_000);
     let calls = 0;
     const rateLimitedInvoker = async () => {
       calls += 1;
@@ -134,24 +139,30 @@ describe('Chat moderation quota cooldown & rate limiting', () => {
       throw err;
     };
 
-    const first = await runGeminiModerationWithQuota('Nice shot!', rateLimitedInvoker, t0);
-    assert.equal(first.verdict, 'unavailable');
-    assert.ok(first.retryAfterSec && first.retryAfterSec > 0);
+    const first = await runGeminiModerationWithQuota('Nice shot!', rateLimitedInvoker, t0, { breaker });
+    assert.equal(first.verdict, 'allow');
+    assert.equal(first.source, 'local_fallback');
     assert.equal(calls, 1);
-    assert.equal(isGeminiQuotaCoolingDown(t0 + 1000), true);
+    assert.equal(breaker.getStatus(t0 + 1000).state, 'open');
+    assert.equal(isGeminiQuotaCoolingDown(t0 + 1000), false, 'Chat 429 must not poison commentary shared quota');
 
-    const state = getGeminiQuotaCooldownState(t0);
+    const state = breaker.getStatus(t0);
     assert.equal(state.consecutiveTrips, 1);
-    assert.ok(state.retryAfterMs > 0 && state.retryAfterMs <= 60_000);
+    assert.ok(state.remainingMs > 0 && state.remainingMs <= 15_000);
 
-    // Second call during cooldown must short-circuit without invoking Gemini again.
-    const second = await runGeminiModerationWithQuota('Great bowling!', rateLimitedInvoker, t0 + 1000);
-    assert.equal(second.verdict, 'unavailable');
-    assert.ok(second.retryAfterSec && second.retryAfterSec > 0);
+    // Second call during cooldown must short-circuit without invoking Gemini again and still evaluate locally.
+    const second = await runGeminiModerationWithQuota('Great bowling!', rateLimitedInvoker, t0 + 1000, { breaker });
+    assert.equal(second.verdict, 'allow');
+    assert.equal(second.source, 'local_fallback');
     assert.equal(calls, 1);
 
-    // Once cooldown expires, a valid response clears the cooldown and allows the message.
-    const afterExpiry = t0 + state.retryAfterMs + 1000;
+    // Abusive message during cooldown is still rejected locally with zero Gemini calls.
+    const blocked = await runGeminiModerationWithQuota('f.u.c.k this player', rateLimitedInvoker, t0 + 1000, { breaker });
+    assert.equal(blocked.verdict, 'reject');
+    assert.equal(calls, 1);
+
+    // Once cooldown expires, a valid response clears the breaker and allows the message via Gemini.
+    const afterExpiry = t0 + state.remainingMs + 1000;
     const recovered = await runGeminiModerationWithQuota(
       'Come on India!',
       async () => {
@@ -159,18 +170,22 @@ describe('Chat moderation quota cooldown & rate limiting', () => {
         return JSON.stringify({ safe: true, reason: 'ok' });
       },
       afterExpiry,
+      { breaker },
     );
     assert.equal(recovered.verdict, 'allow');
+    assert.equal(recovered.source, 'gemini');
     assert.equal(calls, 2);
-    assert.equal(isGeminiQuotaCoolingDown(afterExpiry), false);
+    assert.equal(breaker.getStatus(afterExpiry).state, 'closed');
   });
 
-  it('fails closed as unavailable on timeout', async () => {
+  it('fails closed as unavailable on timeout when no local fallback is allowed', async () => {
     const timedOut = await runGeminiModerationWithQuota(
       'Great over',
       async () => new Promise<string>(() => {
         // intentionally never resolves to trigger timeout
       }),
+      Date.now(),
+      { allowLocalFallback: false, timeoutMs: 30 },
     );
     assert.equal(timedOut.verdict, 'unavailable');
   });

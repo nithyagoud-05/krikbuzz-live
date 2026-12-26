@@ -61,16 +61,16 @@ Pure TypeScript cricket logic shared identically between backend and frontend:
   - Idempotent startup recovery sweep (`recoverUnscoredLockedOvers`) detects any locked overs whose final delivery is committed and scores them safely without double-scoring.
   - Public leaderboard excludes the seven exact known contract-test UUIDs (`server/test-accounts.ts` → `VERIFIED_P2_TEST_USER_IDS`) server-side in `$match` and before ranking (never by display name or email pattern and without modifying DB records), excludes accounts flagged `isTestAccount: true` in production, and defensively deduplicates per `(userId, runId, innings, over)`.
 - **Gemini Integrations & Shared Quota Cooldown (`server/gemini.ts`, `server/ask.ts`, `server/chat.ts`)**
-  - **Shared Quota Cooldown**: When any Gemini call hits HTTP `429` / quota exhaustion, `recordGeminiQuotaHit()` trips an exponential backoff cooldown shared across commentary, Ask routing, and chat moderation so repeated outbound calls are avoided.
+  - **Shared Quota Cooldown (`server/gemini.ts`)**: When commentary or Ask calls hit HTTP `429` / quota exhaustion, `recordGeminiQuotaHit()` honors provider `Retry-After` / `retryDelay` hints and trips an exponential backoff cooldown for those callers. Chat moderation maintains its own independent circuit breaker (`server/chat.ts`) so background commentary `429`s never lock out fan chat.
   - **Grounded Ask (`server/ask.ts`)**: Prompt-injection guard and `detectHistoricalOrExternalQuestion()` run before Gemini intent routing. Gemini only selects an allowlisted intent enum; all numerical answers and `evidenceSeqs` are computed deterministically from stored `balls`.
-  - **Fail-Closed Chat Moderation (`server/chat.ts`)**: Sliding-window rate limit (`5` messages / `10s` per user → `429`), fast deterministic abuse rules (`422`), and Gemini moderation (`gemini-helium`). On timeout, invalid verdict, missing key in production, or `429` cooldown, moderation **fails closed** (`503`, `held: true`, `Retry-After` header) and never posts unmoderated messages.
+  - **Resilient Fail-Closed Chat Moderation (`server/chat.ts`, `server/chat-moderation.ts`)**: Enforces length (`300` chars), sliding-window rate limit (`5` messages / `10s` per user → `429`), repeated/duplicate spam limit (`2` identical repeats / `30s` → `429`), text normalization (NFKC, invisible/bidi stripping, diacritics, homoglyphs, leetspeak, split-letter and repeat collapsing), and an independent moderation circuit breaker (`15s` base backoff, provider `Retry-After` support, single `half_open` probe recovery). During Gemini `429`/outage/cooldown, the deterministic local moderation fallback rejects clear abuse/threats/harassment/slurs/spam (`422`), allows only clearly safe messages (`201`, `moderationSource: 'local_fallback'`), and holds ambiguous/spoofed/masked messages (`503`, `held: true`). When no safe fallback is available (`MODERATION_MODE=down` or `allowLocalFallback: false`), moderation strictly fails closed (`503`, `held: true`).
 
 ## REST API Surface (`/api/*`)
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/health` | Public | Liveness probe (`{ status: 'ok' }`) |
-| `GET` | `/api/system/status` | Public | DB readiness, WS client count, sim status |
+| `GET` | `/api/system/status` | Public | DB readiness, WS client count, sim/lease status, commentary queue, moderation status |
 | `POST` | `/api/auth/signup` | Public | Create fan account & issue session |
 | `POST` | `/api/auth/login` | Public | Authenticate & issue session cookie |
 | `POST` | `/api/auth/logout` | Session | Clear session cookie |
@@ -82,9 +82,9 @@ Pure TypeScript cricket logic shared identically between backend and frontend:
 | `GET` | `/api/matches/:id/overs` | Public | Over statuses + `nextPermittedOver` |
 | `POST` | `/api/matches/:id/predictions` | Session | Submit prediction for `nextPermittedOver` |
 | `GET` | `/api/matches/:id/predictions/me` | Session | Current user's predictions |
-| `GET` | `/api/matches/:id/leaderboard` | Public | Ranked leaderboard (test accounts excluded in prod) |
+| `GET` | `/api/matches/:id/leaderboard` | Public | Ranked leaderboard (7 exact test UUIDs + `isTestAccount` excluded) |
 | `GET` | `/api/matches/:id/chat` | Public | Recent moderated chat messages |
-| `POST` | `/api/matches/:id/chat` | Session | Rate-limited, fail-closed moderated chat post |
+| `POST` | `/api/matches/:id/chat` | Session | Rate-limited, fail-closed moderated chat post (`moderationSource`) |
 | `GET` | `/api/matches/:id/commentary` | Public | Cached/generated ball commentary |
 | `POST` | `/api/matches/:id/ask` | Public | Guarded, grounded match Q&A |
 | `GET` | `/api/matches/:id/recap` | Public | Catch Me Up recap |
@@ -93,6 +93,6 @@ Pure TypeScript cricket logic shared identically between backend and frontend:
 ## Known Free-Tier & Operational Constraints
 
 - **Render Free Tier**: Cold starts can briefly delay the initial REST/WS connection after idle periods.
-- **In-Memory Rate Limits & Quota Cooldown**: Chat sliding-window rate limiting and the Gemini quota cooldown live in process memory (single-instance deployment).
-- **Gemini Free/Low-Quota Limits**: Under `429` exhaustion, chat moderation intentionally holds messages (`503`) rather than allowing unmoderated content, commentary falls back gracefully, and Ask falls back to deterministic intent routing.
+- **In-Memory Rate Limits & Quota Cooldowns**: Chat burst/duplicate rate limits and Gemini circuit breakers live in process memory (single-instance deployment).
+- **Gemini Free/Low-Quota Limits**: Under `429` exhaustion, chat moderation switches to its independent deterministic local fallback (allowing clearly safe messages, rejecting abuse/spam, and holding ambiguous messages), commentary falls back gracefully, and Ask falls back to deterministic intent routing.
 - **Vercel Proxy Rewrite**: Because `vercel.json` rewrites all paths to `/index.html`, backend health and API calls must target the Render backend origin (`VITE_API_URL`) rather than the Vercel origin.

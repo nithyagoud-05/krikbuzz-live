@@ -34,7 +34,12 @@ import {
 } from './engine.ts';
 import { env } from './env.ts';
 import { answerMatchQuestion } from './ask.ts';
-import { ChatError, listRecentChatMessages, submitChatMessage } from './chat.ts';
+import {
+  ChatError,
+  getModerationStatus,
+  listRecentChatMessages,
+  submitChatMessage,
+} from './chat.ts';
 import { getCommentaryQueueStats, listCommentary } from './commentary.ts';
 import { createSlidingRateLimiter } from './gemini.ts';
 import {
@@ -190,6 +195,7 @@ export function createApiRouter(): express.Router {
       aiMode: env.aiMode,
       aiCommentaryCache: env.aiCommentaryCache,
       commentaryQueue: getCommentaryQueueStats(),
+      moderation: getModerationStatus(),
     });
   });
 
@@ -653,6 +659,7 @@ export function createApiRouter(): express.Router {
         res.status(201).json({
           message: result.message,
           remainingInWindow: result.remainingInWindow,
+          moderationSource: result.moderationSource,
         });
       } catch (err) {
         if (err instanceof ChatError) {

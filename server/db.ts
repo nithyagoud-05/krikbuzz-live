@@ -211,6 +211,15 @@ export async function ensureIndexes(): Promise<void> {
   indexesReady = true;
 }
 
+export function isMongoAuthorizationError(err: unknown): boolean {
+  if (typeof err === 'object' && err !== null) {
+    const rec = err as { code?: unknown; codeName?: unknown };
+    if (rec.code === 13 || rec.codeName === 'Unauthorized') return true;
+  }
+  const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  return /not allowed to do action|unauthorized/i.test(msg);
+}
+
 export async function connectMongo(onConnected?: () => Promise<void>): Promise<boolean> {
   if (shuttingDown) return false;
 
@@ -221,8 +230,9 @@ export async function connectMongo(onConnected?: () => Promise<void>): Promise<b
   }
 
   connectionState = 'connecting';
+  let nextClient: MongoClient | null = null;
   try {
-    const nextClient = new MongoClient(env.mongodbUri, {
+    nextClient = new MongoClient(env.mongodbUri, {
       maxPoolSize: 20,
       serverSelectionTimeoutMS: 8000,
       connectTimeoutMS: 8000,
@@ -235,11 +245,11 @@ export async function connectMongo(onConnected?: () => Promise<void>): Promise<b
 
     client = nextClient;
     db = nextClient.db(env.mongodbDbName);
-    connectionState = 'connected';
-    lastDbError = null;
     replicaSetReady = supportsTx;
 
     await ensureIndexes();
+    connectionState = 'connected';
+    lastDbError = null;
     console.log(
       `[db] Connected to MongoDB (${env.mongodbDbName}), verified indexes, replicaSetTx=${supportsTx}.`,
     );
@@ -254,12 +264,36 @@ export async function connectMongo(onConnected?: () => Promise<void>): Promise<b
     }
     return true;
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown MongoDB connection error';
+    const rawMessage = err instanceof Error ? err.message : 'Unknown MongoDB connection error';
+    const authDenied = isMongoAuthorizationError(err);
+
+    // Close the failed client and clear references so repeated retries never leak socket pools.
+    if (nextClient) {
+      try {
+        await nextClient.close();
+      } catch {
+        // Ignore close errors during failure cleanup
+      }
+    }
+    if (client === nextClient) {
+      client = null;
+      db = null;
+    }
+
     connectionState = 'error';
-    lastDbError = message;
     indexesReady = false;
     replicaSetReady = false;
-    console.error(`[db] MongoDB connection failed: ${message}`);
+
+    if (authDenied) {
+      lastDbError =
+        `MongoDB user lacks permissions on database "${env.mongodbDbName}" (${rawMessage}). ` +
+        `In MongoDB Atlas, grant this user the "readWrite" role on "${env.mongodbDbName}" (or use a dedicated preview DB user in MONGODB_URI), then restart the app.`;
+      console.error(`[db] MongoDB authorization failed: ${lastDbError}`);
+      return false;
+    }
+
+    lastDbError = rawMessage;
+    console.error(`[db] MongoDB connection failed: ${rawMessage}`);
 
     if (!shuttingDown) {
       scheduleReconnect(onConnected);

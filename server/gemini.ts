@@ -29,6 +29,60 @@ const sharedQuotaState = {
   cooldownUntilMs: 0,
 };
 
+/**
+ * Extracts provider retry guidance (Retry-After header, retryDelay field, or message hint).
+ * Returns null if no valid hint is present; never logs raw provider errors.
+ */
+export function parseRetryAfterMs(err: unknown, now = Date.now(), maxMs = MAX_SHARED_COOLDOWN_MS): number | null {
+  const clamp = (ms: number): number | null => {
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return Math.min(maxMs, Math.max(1_000, Math.round(ms)));
+  };
+
+  if (typeof err === 'object' && err !== null) {
+    const rec = err as {
+      retryAfter?: unknown;
+      retryDelay?: unknown;
+      headers?: { get?: (name: string) => string | null } | Record<string, unknown>;
+    };
+
+    // Check Headers / plain header map
+    let headerVal: unknown = null;
+    if (rec.headers && typeof rec.headers === 'object') {
+      if (typeof (rec.headers as { get?: unknown }).get === 'function') {
+        headerVal = (rec.headers as { get: (name: string) => string | null }).get('retry-after');
+      } else {
+        const plain = rec.headers as Record<string, unknown>;
+        headerVal = plain['retry-after'] ?? plain['Retry-After'] ?? null;
+      }
+    }
+    if (typeof headerVal === 'string' && headerVal.trim()) {
+      const asSeconds = Number(headerVal.trim());
+      if (Number.isFinite(asSeconds) && asSeconds > 0) return clamp(asSeconds * 1000);
+      const asDate = Date.parse(headerVal.trim());
+      if (Number.isFinite(asDate) && asDate > now) return clamp(asDate - now);
+    }
+
+    // Check direct retryAfter / retryDelay properties
+    for (const candidate of [rec.retryAfter, rec.retryDelay]) {
+      if (typeof candidate === 'number' && candidate > 0) return clamp(candidate * 1000);
+      if (typeof candidate === 'string') {
+        const secMatch = candidate.trim().match(/^(\d+(?:\.\d+)?)s?$/i);
+        if (secMatch) return clamp(Number(secMatch[1]) * 1000);
+      }
+    }
+  }
+
+  const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const msgMatch = msg.match(/(?:retry(?:\s+in|\s+after)|retryDelay["']?\s*[:=]\s*["']?)(\s*\d+(?:\.\d+)?)\s*(ms|s|sec|seconds?)?/i);
+  if (msgMatch) {
+    const value = Number(msgMatch[1].trim());
+    const unit = (msgMatch[2] ?? 's').toLowerCase();
+    return clamp(unit === 'ms' ? value : value * 1000);
+  }
+  return null;
+}
+
 export function isGeminiQuotaCoolingDown(now = Date.now()): boolean {
   return sharedQuotaState.cooldownUntilMs > now;
 }
@@ -46,11 +100,14 @@ export function getGeminiQuotaCooldownState(now = Date.now()): {
   };
 }
 
-export function recordGeminiQuotaHit(now = Date.now()): void {
+export function recordGeminiQuotaHit(now = Date.now(), retryAfterHintMs?: number | null): void {
   sharedQuotaState.consecutiveTrips += 1;
   const baseMs = Math.max(5_000, env.aiCommentaryCooldownMs);
   const exponent = Math.min(sharedQuotaState.consecutiveTrips - 1, 6);
-  const delayMs = Math.min(MAX_SHARED_COOLDOWN_MS, baseMs * 2 ** exponent);
+  const fallbackDelayMs = Math.min(MAX_SHARED_COOLDOWN_MS, baseMs * 2 ** exponent);
+  const delayMs = retryAfterHintMs && retryAfterHintMs > 0
+    ? Math.min(MAX_SHARED_COOLDOWN_MS, Math.max(retryAfterHintMs, baseMs))
+    : fallbackDelayMs;
   sharedQuotaState.cooldownUntilMs = Math.max(sharedQuotaState.cooldownUntilMs, now + delayMs);
 }
 
@@ -153,7 +210,7 @@ export async function callGeminiJson<T>(
       invokePromise.catch((lateErr) => {
         if (settled && isRateLimitError(lateErr)) {
           if (!options.rawInvoker && !options.bypassQuotaCooldown) {
-            recordGeminiQuotaHit();
+            recordGeminiQuotaHit(Date.now(), parseRetryAfterMs(lateErr));
           }
           options.onLateRateLimit?.();
         }
@@ -189,7 +246,7 @@ export async function callGeminiJson<T>(
       // Never retry on 429/quota errors — immediately surface so callers can open circuit breakers.
       if (lastRateLimited) {
         if (!options.rawInvoker && !options.bypassQuotaCooldown) {
-          recordGeminiQuotaHit();
+          recordGeminiQuotaHit(Date.now(), parseRetryAfterMs(err));
         }
         return { ok: false, error: lastError, attempts: attempt, rateLimited: true };
       }

@@ -90,12 +90,23 @@ test('chat moderation blocks abusive text, handles outages with unavailable verd
   const outage = await moderateChatMessage('Nice bowling!', { mode: 'down' });
   assert.equal(outage.verdict, 'unavailable');
 
-  // Simulated throwing moderator also fails closed (unavailable), never allows unmoderated text.
-  const thrown = await moderateChatMessage('Is this safe?', {
+  // Simulated throwing moderator uses conservative local fallback by default (safe text allowed, ambiguous held).
+  const thrownSafe = await moderateChatMessage('What a cracking cover drive!', {
     mode: 'auto',
     moderator: async () => {
       throw new Error('Upstream timeout');
     },
   });
-  assert.equal(thrown.verdict, 'unavailable');
+  assert.equal(thrownSafe.verdict, 'allow');
+  assert.equal(thrownSafe.source, 'local_fallback');
+
+  // With no safe fallback enabled, an upstream failure strictly fails closed (unavailable).
+  const thrownNoFallback = await moderateChatMessage('Is this safe?', {
+    mode: 'auto',
+    allowLocalFallback: false,
+    moderator: async () => {
+      throw new Error('Upstream timeout');
+    },
+  });
+  assert.equal(thrownNoFallback.verdict, 'unavailable');
 });
