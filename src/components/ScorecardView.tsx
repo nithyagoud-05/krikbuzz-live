@@ -15,9 +15,10 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
   const hasAnyBalls = activeInnings.batters.length > 0 || activeInnings.bowlers.length > 0;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-slate-800 bg-[#0b1117] p-0.5 text-xs">
+    <div className="space-y-5">
+      {/* Innings switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid w-full grid-cols-2 rounded-xl border border-white/[0.06] bg-[#0b1019] p-1 text-xs sm:inline-flex sm:w-auto">
           {([1, 2] as const).map((innNum) => {
             const inn = scorecard.innings[innNum - 1];
             const active = selectedInnings === innNum;
@@ -27,10 +28,10 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedInnings(innNum)}
-                className={`min-h-[38px] rounded-md px-3 font-medium transition tabular-nums ${
+                className={`min-h-[40px] min-w-0 truncate rounded-lg px-2.5 font-semibold transition tabular-nums sm:px-3.5 ${
                   active
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-[#c6f135] text-[#090d14]'
+                    : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
                 {inn.battingTeam} {inn.runs}/{inn.wickets}
@@ -38,8 +39,8 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
             );
           })}
         </div>
-        <span className="text-xs text-slate-400">
-          Rebuilt purely from stored balls · extras included
+        <span className="text-xs text-slate-500">
+          Computed from stored balls · extras included
         </span>
       </div>
 
@@ -51,55 +52,61 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
       />
 
       {!hasAnyBalls ? (
-        <div className="rounded-xl border border-slate-800 bg-[#121a23] px-4 py-10 text-center text-sm text-slate-400">
+        <div className="kb-surface rounded-2xl px-5 py-12 text-center text-sm text-slate-400">
           No deliveries bowled yet in Innings {selectedInnings}.
         </div>
       ) : (
         <>
           {/* Batting table */}
-          <section className="overflow-hidden rounded-xl border border-slate-800 bg-[#121a23]">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+          <section className="kb-surface overflow-hidden rounded-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3.5">
+              <h3 className="font-display text-lg font-bold tracking-wide text-white">
                 Batting · {activeInnings.battingTeam}
               </h3>
-              <span className="text-xs tabular-nums text-slate-400">
-                Extras: {activeInnings.extras.total} (wd {activeInnings.extras.wides}, nb{' '}
+              <span className="font-mono text-xs tabular-nums text-slate-400">
+                Extras {activeInnings.extras.total} (wd {activeInnings.extras.wides}, nb{' '}
                 {activeInnings.extras.noballs}, b {activeInnings.extras.byes}, lb{' '}
                 {activeInnings.extras.legbyes})
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <caption className="sr-only">Batting scorecard for {activeInnings.battingTeam}</caption>
-                <thead className="border-b border-slate-800/80 text-[11px] uppercase tracking-wider text-slate-500">
+              <table className="w-full min-w-[440px] text-left text-xs">
+                <caption className="sr-only">
+                  Batting scorecard for {activeInnings.battingTeam}
+                </caption>
+                <thead className="border-b border-white/[0.06] text-[11px] text-slate-500">
                   <tr>
-                    <th scope="col" className="px-4 py-2 font-medium">Batter</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">R</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">B</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">4s</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">6s</th>
-                    <th scope="col" className="px-4 py-2 text-right font-medium">SR</th>
+                    <th scope="col" className="px-5 py-2.5 font-medium">Batter</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">R</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">B</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">4s</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">6s</th>
+                    <th scope="col" className="px-5 py-2.5 text-right font-medium">SR</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60 tabular-nums">
+                <tbody className="divide-y divide-white/[0.05] tabular-nums">
                   {activeInnings.batters.map((b) => {
                     const isStriker = activeInnings.currentStriker === b.name && !b.out;
                     return (
-                      <tr key={b.name} className="hover:bg-slate-800/25">
-                        <td className="px-4 py-2.5">
-                          <div className="font-medium text-slate-100">
+                      <tr key={b.name} className="transition hover:bg-white/[0.025]">
+                        <td className="px-5 py-3">
+                          <div className="text-sm font-semibold text-white">
                             {b.name}
-                            {isStriker ? <span className="ml-1 text-emerald-400">*</span> : null}
+                            {isStriker && (
+                              <span className="ml-1 text-[#c6f135]">*</span>
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="mt-0.5 text-[11px] text-slate-500">
                             {b.out ? b.dismissal : 'not out'}
                           </div>
                         </td>
-                        <td className="px-2 py-2.5 text-right font-semibold text-white">{b.runs}</td>
-                        <td className="px-2 py-2.5 text-right text-slate-300">{b.balls}</td>
-                        <td className="px-2 py-2.5 text-right text-slate-300">{b.fours}</td>
-                        <td className="px-2 py-2.5 text-right text-slate-300">{b.sixes}</td>
-                        <td className="px-4 py-2.5 text-right text-slate-300">
+                        <td className="px-3 py-3 text-right font-mono text-sm font-bold text-white">
+                          {b.runs}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono text-slate-300">{b.balls}</td>
+                        <td className="px-3 py-3 text-right font-mono text-slate-300">{b.fours}</td>
+                        <td className="px-3 py-3 text-right font-mono text-slate-300">{b.sixes}</td>
+                        <td className="px-5 py-3 text-right font-mono text-slate-300">
                           {b.strikeRate.toFixed(1)}
                         </td>
                       </tr>
@@ -111,38 +118,42 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
           </section>
 
           {/* Bowling table */}
-          <section className="overflow-hidden rounded-xl border border-slate-800 bg-[#121a23]">
-            <div className="border-b border-slate-800 px-4 py-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+          <section className="kb-surface overflow-hidden rounded-2xl">
+            <div className="border-b border-white/[0.08] px-5 py-3.5">
+              <h3 className="font-display text-lg font-bold tracking-wide text-white">
                 Bowling · {activeInnings.bowlingTeam}
               </h3>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <caption className="sr-only">Bowling figures for {activeInnings.bowlingTeam}</caption>
-                <thead className="border-b border-slate-800/80 text-[11px] uppercase tracking-wider text-slate-500">
+              <table className="w-full min-w-[440px] text-left text-xs">
+                <caption className="sr-only">
+                  Bowling figures for {activeInnings.bowlingTeam}
+                </caption>
+                <thead className="border-b border-white/[0.06] text-[11px] text-slate-500">
                   <tr>
-                    <th scope="col" className="px-4 py-2 font-medium">Bowler</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">O</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">R</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">W</th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">Wd/Nb</th>
-                    <th scope="col" className="px-4 py-2 text-right font-medium">Econ</th>
+                    <th scope="col" className="px-5 py-2.5 font-medium">Bowler</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">O</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">R</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">W</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">Wd/Nb</th>
+                    <th scope="col" className="px-5 py-2.5 text-right font-medium">Econ</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60 tabular-nums">
+                <tbody className="divide-y divide-white/[0.05] tabular-nums">
                   {activeInnings.bowlers.map((bw) => (
-                    <tr key={bw.name} className="hover:bg-slate-800/25">
-                      <td className="px-4 py-2.5 font-medium text-slate-100">{bw.name}</td>
-                      <td className="px-2 py-2.5 text-right text-slate-300">{bw.overs}</td>
-                      <td className="px-2 py-2.5 text-right text-slate-200">{bw.runsConceded}</td>
-                      <td className="px-2 py-2.5 text-right font-semibold text-emerald-300">
+                    <tr key={bw.name} className="transition hover:bg-white/[0.025]">
+                      <td className="px-5 py-3 text-sm font-semibold text-white">{bw.name}</td>
+                      <td className="px-3 py-3 text-right font-mono text-slate-300">{bw.overs}</td>
+                      <td className="px-3 py-3 text-right font-mono text-slate-200">
+                        {bw.runsConceded}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono text-sm font-bold text-[#c6f135]">
                         {bw.wickets}
                       </td>
-                      <td className="px-2 py-2.5 text-right text-slate-400">
+                      <td className="px-3 py-3 text-right font-mono text-slate-400">
                         {bw.wides}/{bw.noBalls}
                       </td>
-                      <td className="px-4 py-2.5 text-right text-slate-300">
+                      <td className="px-5 py-3 text-right font-mono text-slate-300">
                         {bw.economy.toFixed(2)}
                       </td>
                     </tr>
@@ -154,28 +165,30 @@ export function ScorecardView({ scorecard, matchId, dbReady, onJumpToSeq }: Scor
 
           {/* Over-by-over summary */}
           {activeInnings.overSummaries.length > 0 && (
-            <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Over Runs &amp; Buckets
+            <section className="kb-surface rounded-2xl p-5">
+              <h3 className="font-display text-lg font-bold tracking-wide text-white">
+                Over-by-Over Runs
               </h3>
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
                 {activeInnings.overSummaries.map((ov) => (
                   <div
                     key={ov.over}
-                    className="rounded-lg border border-slate-800 bg-[#0b1117] px-3 py-2 text-xs tabular-nums"
+                    className="kb-surface-inset rounded-xl px-3.5 py-3 tabular-nums"
                   >
-                    <div className="flex items-center justify-between text-slate-400">
-                      <span>Ov {ov.over}</span>
-                      <span>{ov.complete ? 'Done' : `${ov.legalBalls}/6`}</span>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="font-medium">Over {ov.over}</span>
+                      <span className="font-mono text-slate-500">
+                        {ov.complete ? 'Done' : `${ov.legalBalls}/6`}
+                      </span>
                     </div>
-                    <div className="mt-1 text-base font-bold text-white">
+                    <div className="mt-1.5 font-display text-2xl font-bold leading-none text-white">
                       {ov.runs}
-                      <span className="ml-1 text-xs font-normal text-slate-400">
+                      <span className="ml-1 font-sans text-xs font-medium text-slate-400">
                         /{ov.wickets}w
                       </span>
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-emerald-300">
-                      Bucket: {ov.bucket}
+                    <div className="mt-1.5 font-mono text-[11px] font-medium text-[#c6f135]">
+                      {ov.bucket} runs
                     </div>
                   </div>
                 ))}

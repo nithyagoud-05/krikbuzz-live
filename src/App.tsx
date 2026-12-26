@@ -11,14 +11,14 @@ import {
   Pause,
   Play,
   RefreshCw,
-  ShieldCheck,
+  Shield,
   SkipForward,
   Sparkles,
   Target,
   Trophy,
+  User,
   Wifi,
   WifiOff,
-  Zap,
 } from 'lucide-react';
 import { buildScorecard, formatDismissal } from '../shared/cricket.ts';
 import type {
@@ -30,6 +30,7 @@ import type {
   RecapResponse,
   WsServerMessage,
 } from '../shared/cricket.ts';
+import stadiumBackdrop from './assets/images/stadium_night_backdrop_1798266720544.jpg';
 import { AskPanel } from './components/AskPanel.tsx';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { LeaderboardPanel } from './components/LeaderboardPanel.tsx';
@@ -68,32 +69,23 @@ type TabId = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask' | 'leaderboard';
 const DEFAULT_MATCH_ID = 'demo';
 const CURSOR_STORAGE_KEY = `krikbuzz:cursor:${DEFAULT_MATCH_ID}`;
 
-const TABS: { id: TabId; label: string; icon: typeof Activity }[] = [
-  { id: 'feed', label: 'Feed', icon: Activity },
-  { id: 'scorecard', label: 'Score', icon: BarChart3 },
-  { id: 'predict', label: 'Predict', icon: Target },
-  { id: 'chat', label: 'Chat', icon: MessageSquare },
-  { id: 'ask', label: 'Ask', icon: HelpCircle },
-  { id: 'leaderboard', label: 'Leaders', icon: Trophy },
+const TABS: { id: TabId; label: string; shortLabel: string; icon: typeof Activity }[] = [
+  { id: 'feed', label: 'Feed', shortLabel: 'Feed', icon: Activity },
+  { id: 'scorecard', label: 'Scorecard', shortLabel: 'Score', icon: BarChart3 },
+  { id: 'predict', label: 'Predict', shortLabel: 'Predict', icon: Target },
+  { id: 'chat', label: 'Chat', shortLabel: 'Chat', icon: MessageSquare },
+  { id: 'ask', label: 'Ask', shortLabel: 'Ask', icon: HelpCircle },
+  { id: 'leaderboard', label: 'Leaderboard', shortLabel: 'Leaders', icon: Trophy },
 ];
 
-function commentarySourcePill(source: CommentarySource): { label: string; className: string } {
+function commentarySourceMeta(source: CommentarySource): { label: string; className: string } {
   if (source === 'ai_generated') {
-    return {
-      label: 'AI',
-      className: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-    };
+    return { label: 'AI commentary', className: 'text-[#c6f135]' };
   }
   if (source === 'ai_cached') {
-    return {
-      label: 'AI cached',
-      className: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
-    };
+    return { label: 'AI cached', className: 'text-sky-300' };
   }
-  return {
-    label: 'Template',
-    className: 'border-slate-600 bg-slate-800 text-slate-300',
-  };
+  return { label: 'Template', className: 'text-slate-500' };
 }
 
 function readSavedCursor(): { runId: string; seq: number } | null {
@@ -126,7 +118,10 @@ function writeSavedCursor(runId: string, seq: number): void {
 
 function ballBadge(ball: BallDoc): { label: string; className: string } {
   if (ball.wicket) {
-    return { label: 'W', className: 'bg-red-500/20 text-red-300 border border-red-500/40' };
+    return {
+      label: 'W',
+      className: 'bg-rose-500/20 text-rose-300 border border-rose-500/45',
+    };
   }
   if (ball.extraType === 'wide') {
     return {
@@ -143,13 +138,13 @@ function ballBadge(ball: BallDoc): { label: string; className: string } {
   if (ball.extraType === 'bye') {
     return {
       label: `${ball.extraRuns}B`,
-      className: 'bg-slate-700/60 text-slate-200 border border-slate-600/60',
+      className: 'bg-white/[0.06] text-slate-200 border border-white/10',
     };
   }
   if (ball.extraType === 'legbye') {
     return {
       label: `${ball.extraRuns}Lb`,
-      className: 'bg-slate-700/60 text-slate-200 border border-slate-600/60',
+      className: 'bg-white/[0.06] text-slate-200 border border-white/10',
     };
   }
   if (ball.batRuns === 6) {
@@ -161,15 +156,18 @@ function ballBadge(ball: BallDoc): { label: string; className: string } {
   if (ball.batRuns === 4) {
     return {
       label: '4',
-      className: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45',
+      className: 'bg-[#c6f135]/18 text-[#d8fa68] border border-[#c6f135]/45',
     };
   }
   if (ball.batRuns === 0) {
-    return { label: '•', className: 'bg-slate-800 text-slate-400 border border-slate-700' };
+    return {
+      label: '•',
+      className: 'bg-white/[0.04] text-slate-500 border border-white/[0.08]',
+    };
   }
   return {
     label: String(ball.batRuns),
-    className: 'bg-slate-800 text-slate-100 border border-slate-600',
+    className: 'bg-white/[0.07] text-slate-100 border border-white/10',
   };
 }
 
@@ -191,6 +189,21 @@ function describeBall(ball: BallDoc): string {
   if (ball.batRuns === 4) return `FOUR by ${ball.striker}`;
   if (ball.batRuns === 0) return `Dot ball to ${ball.striker}`;
   return `${ball.batRuns} run${ball.batRuns === 1 ? '' : 's'} to ${ball.striker}`;
+}
+
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'F';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function wsStatusLabel(state: WsState): string {
+  if (state === 'live') return 'Live';
+  if (state === 'replaying') return 'Syncing';
+  if (state === 'reconnecting') return 'Reconnecting';
+  if (state === 'connecting') return 'Connecting';
+  return 'Offline';
 }
 
 export default function App() {
@@ -682,7 +695,7 @@ export default function App() {
       setToken(data.token);
       setUser(data.user);
       setPassword('');
-      setAuthMsg({ kind: 'ok', text: `Signed in as ${data.user.name} (${data.user.role}).` });
+      setAuthMsg({ kind: 'ok', text: `Signed in as ${data.user.name}.` });
     } catch {
       setAuthMsg({ kind: 'err', text: 'Network error while authenticating.' });
     } finally {
@@ -708,7 +721,7 @@ export default function App() {
         return;
       }
       if (data.match) setMatchMeta(data.match);
-      setSimMsg({ kind: 'ok', text: `Executed "${action}".` });
+      setSimMsg({ kind: 'ok', text: `Action "${action}" completed.` });
     } catch {
       setSimMsg({ kind: 'err', text: 'Failed to call simulate route.' });
     } finally {
@@ -725,111 +738,142 @@ export default function App() {
   const dbNeedsConfig = sysStatus?.db === 'not_configured';
   const dbErrored = sysStatus?.db === 'error';
   const currentInn = replayedScorecard.innings[replayedScorecard.currentInnings - 1];
+  const otherInn = replayedScorecard.innings[replayedScorecard.currentInnings === 1 ? 1 : 0];
+
+  const maxLegalBalls = Math.max(1, replayedScorecard.maxOvers * 6);
+  const progressPct =
+    replayedScorecard.target !== null && replayedScorecard.target > 0
+      ? Math.min(100, Math.round((currentInn.runs / replayedScorecard.target) * 100))
+      : Math.min(100, Math.round((currentInn.legalBalls / maxLegalBalls) * 100));
+
+  const matchStatusText =
+    replayedScorecard.status === 'completed'
+      ? 'Final'
+      : replayedScorecard.status === 'innings_break'
+        ? 'Innings Break'
+        : 'Live';
+
+  const scoreAnimKey = `${activeRunId ?? 'none'}:${currentInn.runs}:${currentInn.wickets}:${currentInn.legalBalls}`;
 
   return (
-    <div className="min-h-screen bg-[#0b1117] text-slate-100">
+    <div className="min-h-screen text-[#f4f7fb]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-emerald-600 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[#c6f135] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-[#090d14]"
       >
         Skip to match centre
       </a>
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0b1117]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
-              aria-hidden="true"
-            >
-              <Zap className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold tracking-tight text-white sm:text-base">
-                Krikbuzz Live
-              </h1>
-              <p className="hidden text-[11px] text-slate-400 sm:block">
-                Step away. Catch up. Never miss a ball.
-              </p>
-            </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      {/* Compact Sticky Broadcast Header */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090d14]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
+          <a
+            href="#main-content"
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-2.5"
+          >
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="shrink-0 sm:h-6 sm:w-6"
+            >
+              <rect width="24" height="24" rx="6" fill="#c6f135" />
+              <path
+                d="M13.5 4.5L6.5 13H11.5L10.5 19.5L17.5 11H12.5L13.5 4.5Z"
+                fill="#090d14"
+              />
+            </svg>
+            <span className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+              Krikbuzz <span className="text-[#c6f135]">Live</span>
+            </span>
+          </a>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-4">
             <span
               role="status"
               aria-live="polite"
               aria-label={`WebSocket status: ${wsState}`}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-medium sm:gap-1.5 sm:px-2.5 sm:text-[11px] ${
+              className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium sm:gap-1.5 sm:text-xs ${
                 wsState === 'live'
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : wsState === 'replaying' || wsState === 'connecting' || wsState === 'reconnecting'
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                    : 'border-red-500/40 bg-red-500/15 text-red-300'
+                  ? 'text-emerald-300'
+                  : wsState === 'disconnected'
+                    ? 'text-rose-300'
+                    : 'text-amber-300'
               }`}
             >
               {wsState === 'live' ? (
-                <Wifi className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <>
+                  <span
+                    className="h-2 w-2 rounded-full bg-emerald-400 animate-live-beacon"
+                    aria-hidden="true"
+                  />
+                  <Wifi className="hidden h-3.5 w-3.5 sm:inline" aria-hidden="true" />
+                </>
               ) : (
-                <WifiOff className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              {wsState.toUpperCase()}
+              <span>{wsStatusLabel(wsState)}</span>
             </span>
+
             <a
               href="#account-section"
-              className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-800 lg:hidden"
+              aria-label={user ? `Account (${user.name})` : 'Account'}
+              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] sm:px-3 lg:hidden"
             >
-              {user ? user.name.split(' ')[0] : 'Sign in'}
+              <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">{user ? user.name.split(' ')[0] : 'Account'}</span>
             </a>
+
             <button
               type="button"
               onClick={handleForceReconnect}
               aria-label="Reconnect live feed"
-              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 sm:px-3"
+              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs font-medium text-slate-200 transition hover:border-[#c6f135]/40 hover:text-white sm:px-3"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Reconnect</span>
             </button>
           </div>
         </div>
       </header>
 
+      {/* Main Broadcast Layout */}
       <main
         id="main-content"
-        className="mx-auto grid max-w-6xl gap-5 px-3 py-4 sm:px-4 lg:grid-cols-[1fr_320px]"
+        className="mx-auto grid max-w-7xl gap-6 px-4 pb-28 pt-5 sm:px-6 sm:pb-10 lg:grid-cols-[minmax(0,1fr)_336px] lg:pt-6"
       >
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-5">
           {(dbNeedsConfig || dbErrored) && (
-            <section className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">
+            <section className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 sm:p-5">
               <div className="flex items-start gap-3">
-                <Database className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-                <div className="space-y-1.5 text-xs sm:text-sm">
-                  <h2 className="font-semibold text-amber-200">
+                <Database className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
+                <div className="space-y-2 text-xs sm:text-sm">
+                  <h2 className="font-semibold text-amber-100">
                     {dbNeedsConfig
                       ? 'MongoDB Atlas connection required'
                       : 'Unable to reach MongoDB Atlas'}
                   </h2>
-                  <p className="text-amber-100/85">
+                  <p className="text-amber-100/80">
                     {dbNeedsConfig
                       ? 'Configure these server secrets to enable live ball streaming, predictions, leaderboard, and moderated chat:'
                       : sysStatus?.dbError}
                   </p>
-                  <div className="flex flex-wrap gap-1.5 pt-1 font-mono text-[11px]">
-                    {['MONGODB_URI', 'JWT_SECRET', 'ADMIN_EMAIL', 'ADMIN_PASSWORD'].map((key) => (
-                      <span
-                        key={key}
-                        className="rounded border border-amber-400/30 bg-[#0b1117]/70 px-2 py-0.5 text-amber-200"
-                      >
-                        {key}
-                      </span>
-                    ))}
-                  </div>
+                  <p className="font-mono text-[11px] text-amber-200/90">
+                    MONGODB_URI · JWT_SECRET · ADMIN_EMAIL · ADMIN_PASSWORD
+                  </p>
                 </div>
               </div>
             </section>
           )}
 
           {gapWarning && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
               <span>{gapWarning}</span>
             </div>
           )}
@@ -837,109 +881,227 @@ export default function App() {
           {toast && (
             <div
               role="status"
-              className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-medium text-emerald-200"
+              className="animate-ball-arrive flex items-center justify-between gap-3 rounded-xl border border-[#c6f135]/35 bg-[#c6f135]/10 px-4 py-3 text-xs font-medium text-[#e9fd96]"
             >
-              {toast}
+              <span>{toast}</span>
             </div>
           )}
 
-          {/* Fixed Broadcast Scoreboard */}
-          <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  {matchMeta?.title ?? 'Mumbai Mariners vs Bengaluru Blasters'} · Inn{' '}
-                  {replayedScorecard.currentInnings}
-                </p>
-                <div className="mt-1.5 flex items-baseline gap-2.5 tabular-nums">
-                  <span className="text-3xl font-bold text-white sm:text-4xl">
-                    {currentInn.runs}/{currentInn.wickets}
+          {/* HERO LIVE SCOREBOARD */}
+          <section
+            aria-label="Live match scoreboard"
+            className="kb-hero-surface relative overflow-hidden rounded-2xl"
+          >
+            {/* Atmospheric stadium night backdrop */}
+            <img
+              src={stadiumBackdrop}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full scale-[1.06] object-cover object-center opacity-[0.28] select-none"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#090d14]/88 via-[#0d1420]/82 to-[#090d14]/94"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#c6f135]/55 to-transparent"
+            />
+
+            <div className="relative p-5 sm:p-6">
+              {/* Top fixture line */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-300">
+                  <span className="truncate font-semibold text-white">
+                    {matchMeta?.title ?? 'Mumbai Mariners vs Bengaluru Blasters'}
                   </span>
-                  <span className="text-base font-medium text-slate-300">
-                    ({currentInn.overs} / {replayedScorecard.maxOvers}.0)
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-emerald-300 sm:text-sm">
-                  {currentInn.battingTeam} · CRR{' '}
-                  <span className="font-semibold tabular-nums">
-                    {currentInn.runRate.toFixed(2)}
-                  </span>
-                  {replayedScorecard.target !== null && (
+                  {matchMeta?.venue && (
                     <>
-                      {' '}
-                      · Target <span className="tabular-nums">{replayedScorecard.target}</span>
-                      {replayedScorecard.requiredRunRate !== null &&
-                        replayedScorecard.status !== 'completed' && (
-                          <>
-                            {' '}
-                            · RRR{' '}
-                            <span className="tabular-nums">
-                              {replayedScorecard.requiredRunRate.toFixed(2)}
-                            </span>
-                          </>
-                        )}
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <span className="hidden text-slate-400 sm:inline">{matchMeta.venue}</span>
                     </>
                   )}
-                </p>
-                {replayedScorecard.result && (
-                  <p className="mt-1 text-sm font-semibold text-amber-300">
-                    {replayedScorecard.result}
-                  </p>
-                )}
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span className="text-slate-400">
+                    Innings {replayedScorecard.currentInnings} of 2
+                  </span>
+                </div>
+
+                <span
+                  className={`inline-flex items-center gap-1.5 font-display text-sm font-bold tracking-wider uppercase ${
+                    replayedScorecard.status === 'live'
+                      ? 'text-rose-400'
+                      : replayedScorecard.status === 'innings_break'
+                        ? 'text-amber-300'
+                        : 'text-[#c6f135]'
+                  }`}
+                >
+                  {replayedScorecard.status === 'live' && (
+                    <span
+                      className="h-2 w-2 rounded-full bg-rose-500 animate-live-beacon"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {matchStatusText}
+                </span>
               </div>
 
-              <div className="space-y-2 text-right">
-                <div className="flex items-center justify-end gap-1.5">
-                  {recentStrip.length === 0 ? (
-                    <span className="text-xs text-slate-500">No balls yet</span>
-                  ) : (
-                    recentStrip.map((b) => {
-                      const badge = ballBadge(b);
-                      return (
-                        <span
-                          key={b.seq}
-                          title={`seq #${b.seq}`}
-                          className={`flex h-7 min-w-[28px] items-center justify-center rounded px-1 text-[11px] font-bold tabular-nums ${badge.className}`}
-                        >
-                          {badge.label}
+              {/* Center Score + Right Over Sequence */}
+              <div className="mt-5 grid gap-6 md:grid-cols-[1fr_auto] md:items-end">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-200 sm:text-base">
+                    {currentInn.battingTeam}
+                  </p>
+
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
+                    <div
+                      key={scoreAnimKey}
+                      className="animate-score-tick font-display text-6xl font-extrabold leading-none tracking-tight text-white sm:text-7xl"
+                    >
+                      {currentInn.runs}
+                      <span className="mx-0.5 text-slate-500">/</span>
+                      <span className="text-slate-200">{currentInn.wickets}</span>
+                    </div>
+                    <span className="font-mono text-base font-medium text-slate-300 sm:text-lg">
+                      {currentInn.overs}
+                      <span className="text-slate-500"> / {replayedScorecard.maxOvers}.0 ov</span>
+                    </span>
+                  </div>
+
+                  {/* Run rates & comparison baseline */}
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 sm:text-sm">
+                    <span>
+                      <span className="text-slate-400">CRR </span>
+                      <strong className="font-mono font-semibold text-[#c6f135] tabular-nums">
+                        {currentInn.runRate.toFixed(2)}
+                      </strong>
+                    </span>
+                    {replayedScorecard.target !== null && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-700">·</span>
+                        <span>
+                          <span className="text-slate-400">Target </span>
+                          <strong className="font-mono font-semibold text-white tabular-nums">
+                            {replayedScorecard.target}
+                          </strong>
                         </span>
-                      );
-                    })
+                      </>
+                    )}
+                    {replayedScorecard.requiredRunRate !== null &&
+                      replayedScorecard.status !== 'completed' && (
+                        <>
+                          <span aria-hidden="true" className="text-slate-700">·</span>
+                          <span>
+                            <span className="text-slate-400">RRR </span>
+                            <strong className="font-mono font-semibold text-amber-300 tabular-nums">
+                              {replayedScorecard.requiredRunRate.toFixed(2)}
+                            </strong>
+                          </span>
+                        </>
+                      )}
+                    {replayedScorecard.currentInnings === 2 && otherInn.legalBalls > 0 && (
+                      <>
+                        <span aria-hidden="true" className="hidden text-slate-700 sm:inline">·</span>
+                        <span className="hidden text-xs text-slate-400 sm:inline tabular-nums">
+                          {otherInn.battingTeam}: {otherInn.runs}/{otherInn.wickets} ({otherInn.overs})
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {replayedScorecard.result && (
+                    <p className="mt-2.5 text-sm font-semibold text-[#c6f135]">
+                      {replayedScorecard.result}
+                    </p>
                   )}
                 </div>
-                <p className="font-mono text-[11px] tabular-nums text-slate-400">
-                  Ball #{lastSeqRef.current}
-                </p>
-                {dbReady && (
-                  <button
-                    type="button"
-                    onClick={handleOpenCatchMeUp}
-                    disabled={recapLoading}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {recapLoading ? 'Summarizing...' : 'Catch Me Up'}
-                  </button>
-                )}
-              </div>
-            </div>
 
-            {currentInn.currentStriker && (
-              <div className="mt-3.5 grid gap-1.5 border-t border-slate-800/80 pt-3 text-xs text-slate-300 sm:grid-cols-3">
-                <div>
-                  <span className="text-slate-500">Striker: </span>
-                  <span className="font-medium text-white">{currentInn.currentStriker}*</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Non-striker: </span>
-                  <span className="font-medium text-slate-200">{currentInn.currentNonStriker}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Bowler: </span>
-                  <span className="font-medium text-slate-200">{currentInn.currentBowler}</span>
+                {/* Recent 6 balls + Catch Me Up action */}
+                <div className="flex flex-col items-start gap-3 md:items-end">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {recentStrip.length === 0 ? (
+                      <span className="text-xs text-slate-500">Waiting for first delivery</span>
+                    ) : (
+                      recentStrip.map((b, idx) => {
+                        const badge = ballBadge(b);
+                        const isLatest = idx === recentStrip.length - 1;
+                        return (
+                          <span
+                            key={b.seq}
+                            title={`Ball #${b.seq}`}
+                            className={`flex h-9 min-w-[36px] items-center justify-center rounded-lg px-1.5 font-mono text-xs font-semibold tabular-nums transition ${badge.className} ${
+                              isLatest ? 'ring-1 ring-[#c6f135]/50' : ''
+                            }`}
+                          >
+                            {badge.label}
+                          </span>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 md:justify-end">
+                    <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                      Ball #{lastSeqRef.current}
+                    </span>
+                    {dbReady && (
+                      <button
+                        type="button"
+                        onClick={handleOpenCatchMeUp}
+                        disabled={recapLoading}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#090d14] transition hover:bg-[#d5f75c] active:scale-[0.98] disabled:opacity-50"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        {recapLoading ? 'Summarizing...' : 'Catch Me Up'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            )}
+
+              {/* Hairline progress meter */}
+              <div className="mt-5">
+                <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                  <span>
+                    {replayedScorecard.target !== null
+                      ? `Chase progress (${Math.max(0, replayedScorecard.target - currentInn.runs)} needed)`
+                      : `Innings progress (${currentInn.legalBalls}/${maxLegalBalls} legal balls)`}
+                  </span>
+                  <span className="font-mono text-slate-300">{progressPct}%</span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    className="h-full rounded-full bg-[#c6f135] transition-transform duration-300 origin-left"
+                    style={{ transform: `scaleX(${Math.max(0.01, progressPct / 100)})` }}
+                  />
+                </div>
+              </div>
+
+              {/* Active Crease Players */}
+              {currentInn.currentStriker && (
+                <div className="mt-5 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 text-xs sm:grid-cols-3">
+                  <div className="flex items-center justify-between sm:block">
+                    <span className="text-slate-500">Striker</span>
+                    <div className="font-semibold text-white sm:mt-0.5 sm:text-sm">
+                      {currentInn.currentStriker}
+                      <span className="ml-1 text-[#c6f135]">*</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between sm:block">
+                    <span className="text-slate-500">Non-striker</span>
+                    <div className="font-medium text-slate-200 sm:mt-0.5 sm:text-sm">
+                      {currentInn.currentNonStriker}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between sm:block">
+                    <span className="text-slate-500">Bowler</span>
+                    <div className="font-medium text-slate-200 sm:mt-0.5 sm:text-sm">
+                      {currentInn.currentBowler}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </section>
 
           <RecapCard
@@ -953,11 +1115,11 @@ export default function App() {
             onJumpToSeq={handleJumpToSeq}
           />
 
-          {/* Accessible Mobile-First Tabs */}
+          {/* Desktop & Tablet Underline Navigation Bar */}
           <div
             role="tablist"
             aria-label="Match centre sections"
-            className="grid grid-cols-6 gap-1 rounded-xl border border-slate-800 bg-[#121a23] p-1"
+            className="hidden sm:flex items-center gap-1 overflow-x-auto border-b border-white/[0.08]"
           >
             {TABS.map((tab, idx) => {
               const Icon = tab.icon;
@@ -976,14 +1138,23 @@ export default function App() {
                   tabIndex={selected ? 0 : -1}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10px] font-medium transition sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs ${
+                  className={`relative inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap px-4 text-sm font-medium transition ${
                     selected
-                      ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/35'
-                      : 'text-slate-400 border border-transparent hover:bg-slate-800/50 hover:text-slate-200'
+                      ? 'text-white'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate whitespace-nowrap">{tab.label}</span>
+                  <Icon
+                    className={`h-4 w-4 ${selected ? 'text-[#c6f135]' : 'text-slate-500'}`}
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
+                  {selected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#c6f135]"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -992,30 +1163,53 @@ export default function App() {
           {/* Tab Panels */}
           <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
             {activeTab === 'feed' && (
-              <section className="rounded-xl border border-slate-800 bg-[#121a23]">
-                <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-                  <h2 className="text-sm font-semibold text-white">Live Ball Feed</h2>
-                  <span className="text-xs tabular-nums text-slate-400">
+              <section className="kb-surface overflow-hidden rounded-2xl">
+                <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
+                  <h2 className="font-display text-lg font-bold tracking-wide text-white">
+                    Live Ball Feed
+                  </h2>
+                  <span className="font-mono text-xs tabular-nums text-slate-400">
                     {displayFeed.length} recent balls
                   </span>
                 </div>
                 {matchError && (
-                  <div role="alert" className="border-b border-slate-800 px-4 py-3 text-xs text-red-300">
+                  <div
+                    role="alert"
+                    className="border-b border-white/[0.08] bg-rose-500/10 px-5 py-3 text-xs text-rose-200"
+                  >
                     {matchError}
                   </div>
                 )}
                 {displayFeed.length === 0 ? (
-                  <div className="px-4 py-10 text-center text-sm text-slate-400">
-                    {dbReady
-                      ? 'Waiting for the next delivery on /ws...'
-                      : 'Connect MongoDB Atlas to start receiving live deliveries.'}
+                  <div className="px-5 py-12 text-center">
+                    {dbReady ? (
+                      <div className="mx-auto max-w-sm space-y-3">
+                        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.05] text-[#c6f135]">
+                          <Activity className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <p className="text-sm font-medium text-slate-200">
+                          Waiting for the next delivery
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Deliveries stream automatically as soon as they are recorded.
+                        </p>
+                        <div className="space-y-2 pt-2">
+                          <div className="h-3 w-3/4 mx-auto rounded bg-white/[0.06] animate-skeleton" />
+                          <div className="h-3 w-1/2 mx-auto rounded bg-white/[0.04] animate-skeleton" />
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-400">
+                        Connect MongoDB Atlas to start receiving live deliveries.
+                      </p>
+                    )}
                   </div>
                 ) : (
-                  <ul className="divide-y divide-slate-800/70">
-                    {displayFeed.map((ball) => {
+                  <ul className="divide-y divide-white/[0.06]">
+                    {displayFeed.map((ball, idx) => {
                       const badge = ballBadge(ball);
                       const commentary = commentaryByKey[`${ball.runId}:${ball.seq}`];
-                      const commPill = commentary ? commentarySourcePill(commentary.source) : null;
+                      const commMeta = commentary ? commentarySourceMeta(commentary.source) : null;
                       const isHighlighted = highlightedSeq === ball.seq;
                       return (
                         <li
@@ -1024,39 +1218,48 @@ export default function App() {
                             if (node) ballRowRefs.current.set(ball.seq, node);
                             else ballRowRefs.current.delete(ball.seq);
                           }}
-                          className={`flex items-start gap-3 px-4 py-3 text-sm transition ${
-                            isHighlighted ? 'bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/60' : ''
+                          className={`flex items-start gap-3.5 px-4 py-3.5 transition sm:px-5 ${
+                            idx === 0 ? 'animate-ball-arrive' : ''
+                          } ${
+                            isHighlighted
+                              ? 'bg-[#c6f135]/10 ring-1 ring-inset ring-[#c6f135]/45'
+                              : 'hover:bg-white/[0.025]'
                           }`}
                         >
                           <span
-                            className={`mt-0.5 flex h-9 w-11 shrink-0 items-center justify-center rounded-md text-xs font-bold tabular-nums ${badge.className}`}
+                            className={`mt-0.5 flex h-10 w-11 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold tabular-nums ${badge.className}`}
                           >
                             {badge.label}
                           </span>
+
                           <div className="min-w-0 flex-1 space-y-1">
-                            <p className="truncate font-medium text-slate-100">
-                              {describeBall(ball)}
-                            </p>
-                            <p className="text-xs text-slate-400">
-                              Inn {ball.innings} · {ball.over}.{ball.ball}
-                              {!ball.legal ? ' (illegal)' : ''} · {ball.bowler} to {ball.striker}
-                            </p>
-                            {commentary && commPill && (
-                              <div className="flex items-start gap-1.5 pt-0.5 text-xs text-slate-300">
-                                <span
-                                  className={`mt-0.5 shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide ${commPill.className}`}
-                                >
-                                  {commPill.label}
-                                </span>
-                                <span className="leading-snug">{commentary.text}</span>
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-right font-mono text-xs tabular-nums text-slate-400">
-                            <div className="text-slate-200">#{ball.seq}</div>
-                            <div className="max-w-[84px] truncate text-[10px] text-slate-500">
-                              {ball.runId}
+                            <div className="flex items-start justify-between gap-3">
+                              <p className="min-w-0 font-semibold text-white text-sm leading-snug">
+                                {describeBall(ball)}
+                              </p>
+                              <span className="shrink-0 font-mono text-xs tabular-nums text-slate-400">
+                                {ball.over}.{ball.ball}
+                              </span>
                             </div>
+                            <p className="text-xs text-slate-400">
+                              <span>Inn {ball.innings}</span>
+                              {!ball.legal && <span className="text-amber-300"> · illegal</span>}
+                              <span aria-hidden="true"> · </span>
+                              <span>
+                                {ball.bowler} to {ball.striker}
+                              </span>
+                              <span aria-hidden="true"> · </span>
+                              <span className="font-mono text-slate-500">#{ball.seq}</span>
+                            </p>
+                            {commentary && commMeta && (
+                              <p className="pt-1 text-xs leading-relaxed text-slate-300">
+                                <span className={`font-semibold ${commMeta.className}`}>
+                                  {commMeta.label}
+                                </span>
+                                <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+                                <span>{commentary.text}</span>
+                              </p>
+                            )}
                           </div>
                         </li>
                       );
@@ -1115,16 +1318,15 @@ export default function App() {
           </div>
         </div>
 
-        {/* Sidebar: Auth & Admin Simulator */}
-        <aside className="space-y-4">
+        {/* Right Sidebar: Account, Admin Console (role-gated), Match Pulse */}
+        <aside className="space-y-5">
           <section
             id="account-section"
-            className="scroll-mt-16 rounded-xl border border-slate-800 bg-[#121a23] p-4"
+            className="kb-surface scroll-mt-20 rounded-2xl p-5"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-                <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                Account
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold tracking-wide text-white">
+                {user ? 'Profile' : 'Fan Account'}
               </h2>
               {user && (
                 <button
@@ -1135,42 +1337,52 @@ export default function App() {
                     setAuthMsg(null);
                     setSimMsg(null);
                   }}
-                  className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white"
+                  className="inline-flex min-h-[32px] items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-white"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   Sign out
                 </button>
               )}
             </div>
 
             {user ? (
-              <div className="mt-3 space-y-1.5 rounded-lg border border-slate-800 bg-[#0b1117] p-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">{user.name}</span>
-                  <span
-                    className={`rounded px-2 py-0.5 font-mono uppercase ${
+              <div className="mt-4 space-y-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    aria-hidden="true"
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display text-lg font-bold ${
                       user.role === 'admin'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : 'bg-slate-800 text-slate-300'
+                        ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
+                        : 'bg-[#c6f135]/15 text-[#c6f135] border border-[#c6f135]/35'
                     }`}
                   >
-                    {user.role}
-                  </span>
+                    {getInitials(user.name)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-semibold text-white">{user.name}</span>
+                      <span className="text-[11px] font-medium text-slate-400 capitalize">
+                        · {user.role}
+                      </span>
+                    </div>
+                    <p className="truncate text-xs text-slate-400">{user.email}</p>
+                  </div>
                 </div>
-                <p className="text-slate-400">{user.email}</p>
-                <p className="text-[11px] text-slate-500">
+                <p className="border-t border-white/[0.06] pt-3 text-xs text-slate-500">
                   Session clears when you refresh or sign out.
                 </p>
               </div>
             ) : (
-              <form onSubmit={handleAuthSubmit} className="mt-3 space-y-2.5">
-                <div className="grid grid-cols-2 rounded-lg border border-slate-800 bg-[#0b1117] p-0.5 text-xs">
+              <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
+                <div className="grid grid-cols-2 rounded-lg bg-[#0b1019] p-1 text-xs">
                   <button
                     type="button"
                     aria-pressed={authMode === 'signup'}
                     onClick={() => setAuthMode('signup')}
-                    className={`min-h-[36px] rounded-md font-medium ${
-                      authMode === 'signup' ? 'bg-slate-800 text-white' : 'text-slate-400'
+                    className={`min-h-[38px] rounded-md font-semibold transition ${
+                      authMode === 'signup'
+                        ? 'bg-white/[0.1] text-white'
+                        : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     Sign up
@@ -1179,8 +1391,10 @@ export default function App() {
                     type="button"
                     aria-pressed={authMode === 'login'}
                     onClick={() => setAuthMode('login')}
-                    className={`min-h-[36px] rounded-md font-medium ${
-                      authMode === 'login' ? 'bg-slate-800 text-white' : 'text-slate-400'
+                    className={`min-h-[38px] rounded-md font-semibold transition ${
+                      authMode === 'login'
+                        ? 'bg-white/[0.1] text-white'
+                        : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     Log in
@@ -1196,7 +1410,7 @@ export default function App() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Display name"
-                    className="min-h-[42px] w-full rounded-lg border border-slate-700 bg-[#0b1117] px-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-white/10 bg-[#0b1019] px-3.5 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
                   />
                 )}
                 <input
@@ -1207,7 +1421,7 @@ export default function App() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email address"
-                  className="min-h-[42px] w-full rounded-lg border border-slate-700 bg-[#0b1117] px-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-white/10 bg-[#0b1019] px-3.5 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
                 />
                 <input
                   type="password"
@@ -1217,15 +1431,15 @@ export default function App() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={authMode === 'signup' ? 'Password (min 8 chars)' : 'Password'}
-                  className="min-h-[42px] w-full rounded-lg border border-slate-700 bg-[#0b1117] px-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-white/10 bg-[#0b1019] px-3.5 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={authBusy}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-60"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#c6f135] px-4 text-sm font-bold text-[#090d14] transition hover:bg-[#d5f75c] active:scale-[0.99] disabled:opacity-60"
                 >
                   <LogIn className="h-4 w-4" aria-hidden="true" />
-                  {authBusy ? 'Working...' : authMode === 'signup' ? 'Create fan account' : 'Log in'}
+                  {authBusy ? 'Working...' : authMode === 'signup' ? 'Create account' : 'Log in'}
                 </button>
               </form>
             )}
@@ -1233,8 +1447,8 @@ export default function App() {
             {authMsg && (
               <p
                 role={authMsg.kind === 'err' ? 'alert' : 'status'}
-                className={`mt-2.5 text-xs ${
-                  authMsg.kind === 'ok' ? 'text-emerald-300' : 'text-red-300'
+                className={`mt-3 text-xs font-medium ${
+                  authMsg.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
                 }`}
               >
                 {authMsg.text}
@@ -1242,55 +1456,61 @@ export default function App() {
             )}
           </section>
 
+          {/* Admin-Only Controls — strictly role-gated */}
           {user?.role === 'admin' && (
-            <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4">
-              <h2 className="text-sm font-semibold text-white">Simulator Control (Admin)</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Admin match simulator controls for stepping deliveries and managing the live loop.
+            <section className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.05] p-5">
+              <div className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                <h2 className="font-display text-lg font-bold tracking-wide text-amber-100">
+                  Admin Simulator
+                </h2>
+              </div>
+              <p className="mt-1 text-xs text-amber-100/70">
+                Match operator controls for stepping deliveries and managing the live loop.
               </p>
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-4 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={simBusy}
                   onClick={() => void handleSimulateAction('step')}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#0b1019] px-3 text-xs font-semibold text-white transition hover:border-amber-300/40 hover:bg-white/[0.06] disabled:opacity-50"
                 >
-                  <SkipForward className="h-3.5 w-3.5" />
+                  <SkipForward className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
                   Step ball
                 </button>
                 <button
                   type="button"
                   disabled={simBusy}
                   onClick={() => void handleSimulateAction('next_run')}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#0b1019] px-3 text-xs font-semibold text-white transition hover:border-amber-300/40 hover:bg-white/[0.06] disabled:opacity-50"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
                   New run
                 </button>
                 <button
                   type="button"
                   disabled={simBusy}
                   onClick={() => void handleSimulateAction('start')}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
                 >
-                  <Play className="h-3.5 w-3.5" />
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   Start loop
                 </button>
                 <button
                   type="button"
                   disabled={simBusy}
                   onClick={() => void handleSimulateAction('pause')}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-medium text-amber-300 hover:bg-amber-500/25 disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
                 >
-                  <Pause className="h-3.5 w-3.5" />
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
                   Pause loop
                 </button>
               </div>
               {simMsg && (
                 <p
                   role={simMsg.kind === 'err' ? 'alert' : 'status'}
-                  className={`mt-2.5 text-xs ${
-                    simMsg.kind === 'ok' ? 'text-emerald-300' : 'text-red-300'
+                  className={`mt-3 text-xs font-medium ${
+                    simMsg.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
                   }`}
                 >
                   {simMsg.text}
@@ -1299,32 +1519,79 @@ export default function App() {
             </section>
           )}
 
+          {/* Match Details Panel */}
           {sysStatus && (
-            <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4 text-xs tabular-nums text-slate-400 space-y-1.5">
-              <div className="flex justify-between">
-                <span>Database</span>
-                <span className={dbReady ? 'text-emerald-300' : 'text-amber-300'}>
-                  {sysStatus.db}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>Connected WS fans</span>
-                <span className="text-slate-200">{sysStatus.connectedClients}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Sim interval</span>
-                <span className="text-slate-200">{sysStatus.simIntervalMs} ms</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Active runId</span>
-                <span className="max-w-[130px] truncate font-mono text-slate-200">
-                  {activeRunId ?? '—'}
-                </span>
-              </div>
+            <section className="kb-surface rounded-2xl p-5">
+              <h2 className="font-display text-lg font-bold tracking-wide text-white">
+                Match Info
+              </h2>
+              <dl className="mt-3 divide-y divide-white/[0.06] text-xs tabular-nums">
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-400">Database</dt>
+                  <dd
+                    className={`font-medium capitalize ${
+                      dbReady ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                  >
+                    {sysStatus.db.replace('_', ' ')}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-400">Fans watching</dt>
+                  <dd className="font-mono font-medium text-white">
+                    {sysStatus.connectedClients}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-400">Ball cadence</dt>
+                  <dd className="font-mono font-medium text-slate-200">
+                    {(sysStatus.simIntervalMs / 1000).toFixed(1)}s
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-400">Active run</dt>
+                  <dd className="max-w-[140px] truncate font-mono text-slate-200">
+                    {activeRunId ?? '—'}
+                  </dd>
+                </div>
+              </dl>
             </section>
           )}
         </aside>
       </main>
+
+      {/* Mobile Fixed Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile match navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#0b1019]/95 backdrop-blur-md pb-safe sm:hidden"
+      >
+        <div className="grid grid-cols-6">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={selected ? 'page' : undefined}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-[10px] font-medium transition ${
+                  selected ? 'text-[#c6f135]' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {selected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-[#c6f135]"
+                  />
+                )}
+                <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                <span className="truncate whitespace-nowrap">{tab.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

@@ -43,96 +43,119 @@ export function SummaryCard({ matchId, innings, dbReady, onJumpToSeq }: SummaryC
 
   if (!dbReady) return null;
 
+  const sourceLabel =
+    summary?.narrativeSource === 'ai_generated'
+      ? 'AI wording'
+      : summary?.narrativeSource === 'ai_cached'
+        ? 'AI cached'
+        : 'Template fallback';
+
+  const sourceColor =
+    summary?.narrativeSource === 'ai_generated'
+      ? 'text-[#c6f135]'
+      : summary?.narrativeSource === 'ai_cached'
+        ? 'text-sky-300'
+        : 'text-slate-400';
+
   return (
-    <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Sparkles className="h-4 w-4 text-emerald-400" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+    <section className="kb-surface rounded-2xl p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <Sparkles className="h-4 w-4 shrink-0 text-[#c6f135]" aria-hidden="true" />
+          <h3 className="font-display text-lg font-bold tracking-wide text-white">
             Innings {innings} Summary
           </h3>
           {summary && !summary.unavailable && (
-            <span
-              className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
-                summary.narrativeSource === 'ai_generated' || summary.narrativeSource === 'ai_cached'
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-slate-600 bg-slate-800 text-slate-300'
-              }`}
-            >
-              {summary.narrativeSource === 'ai_generated'
-                ? 'AI wording'
-                : summary.narrativeSource === 'ai_cached'
-                  ? 'AI cached'
-                  : 'Template fallback'}
-            </span>
+            <>
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span className={`text-xs font-medium ${sourceColor}`}>{sourceLabel}</span>
+            </>
           )}
           {summary && !summary.unavailable && !summary.completed && (
-            <span className="rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-              In progress
-            </span>
+            <>
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span className="text-xs font-medium text-amber-300">In progress</span>
+            </>
           )}
         </div>
+
         <button
           type="button"
           onClick={() => void loadSummary()}
           disabled={loading}
-          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+          className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50"
         >
-          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Update
         </button>
       </div>
 
-      {error && <p className="mt-2.5 text-xs text-red-300">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 text-xs font-medium text-rose-300">
+          {error}
+        </p>
+      )}
 
-      {summary?.unavailable ? (
-        <p className="mt-2.5 text-xs text-slate-400">
+      {loading && !summary ? (
+        <div className="mt-4 space-y-2.5">
+          <div className="h-4 w-5/6 rounded bg-white/[0.06] animate-skeleton" />
+          <div className="h-4 w-2/3 rounded bg-white/[0.04] animate-skeleton" />
+        </div>
+      ) : summary?.unavailable ? (
+        <p className="mt-3 text-sm text-slate-400">
           {summary.reason ?? `Innings ${innings} has not started yet.`}
         </p>
       ) : summary && summary.stats ? (
-        <div className="mt-3 space-y-3">
-          <p className="text-sm text-slate-100">{summary.narrative}</p>
+        <div className="mt-4 space-y-4">
+          <p className="text-sm leading-relaxed text-slate-200">{summary.narrative}</p>
 
-          <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-4">
-            <div className="rounded-lg border border-slate-800 bg-[#0b1117] px-3 py-2">
-              <div className="text-[10px] text-slate-400">Total</div>
-              <div className="font-semibold text-white">
-                {summary.stats.runs}/{summary.stats.wickets} ({summary.stats.overs})
-              </div>
+          {/* Clean unboxed horizontal stat strip with hairline dividers */}
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-white/[0.06] py-4 tabular-nums sm:grid-cols-4">
+            <div>
+              <dt className="text-[11px] text-slate-500">Total</dt>
+              <dd className="mt-0.5 font-display text-xl font-bold text-white">
+                {summary.stats.runs}/{summary.stats.wickets}{' '}
+                <span className="font-mono text-xs font-medium text-slate-400">
+                  ({summary.stats.overs})
+                </span>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-800 bg-[#0b1117] px-3 py-2">
-              <div className="text-[10px] text-slate-400">Run Rate</div>
-              <div className="font-semibold text-white">{summary.stats.runRate.toFixed(2)}</div>
+            <div>
+              <dt className="text-[11px] text-slate-500">Run Rate</dt>
+              <dd className="mt-0.5 font-mono text-lg font-semibold text-white">
+                {summary.stats.runRate.toFixed(2)}
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-800 bg-[#0b1117] px-3 py-2">
-              <div className="text-[10px] text-slate-400">Top Batter</div>
-              <div className="truncate font-semibold text-emerald-300">
+            <div className="min-w-0">
+              <dt className="text-[11px] text-slate-500">Top Batter</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-[#c6f135]">
                 {summary.stats.topBatter
                   ? `${summary.stats.topBatter.name} (${summary.stats.topBatter.runs})`
                   : '—'}
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-800 bg-[#0b1117] px-3 py-2">
-              <div className="text-[10px] text-slate-400">Best Bowler</div>
-              <div className="truncate font-semibold text-amber-300">
+            <div className="min-w-0">
+              <dt className="text-[11px] text-slate-500">Best Bowler</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-amber-300">
                 {summary.stats.bestBowler
                   ? `${summary.stats.bestBowler.name} (${summary.stats.bestBowler.wickets}/${summary.stats.bestBowler.runsConceded})`
                   : '—'}
-              </div>
+              </dd>
             </div>
-          </div>
+          </dl>
 
           {summary.highlights.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-slate-400">Highlights:</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-500">Key moments:</span>
               {summary.highlights.map((h) => (
                 <button
                   key={`${h.kind}:${h.seq}`}
                   type="button"
                   onClick={() => onJumpToSeq(h.seq)}
-                  className="rounded border border-slate-700 bg-[#0b1117] px-2 py-1 text-slate-200 hover:border-emerald-500/50 hover:text-white"
+                  className="min-h-[34px] rounded-lg border border-white/10 bg-[#0b1019] px-2.5 text-slate-200 transition hover:border-[#c6f135]/45 hover:text-white"
                 >
-                  <span className="font-mono text-[10px] text-emerald-400">#{h.seq}</span> {h.label}
+                  <span className="font-mono text-[11px] text-[#c6f135]">#{h.seq}</span>{' '}
+                  {h.label}
                 </button>
               ))}
             </div>

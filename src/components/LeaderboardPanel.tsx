@@ -46,80 +46,103 @@ export function LeaderboardPanel({
 
   if (!dbReady) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-[#121a23] px-4 py-10 text-center text-sm text-slate-400">
+      <div className="kb-surface rounded-2xl px-5 py-12 text-center text-sm text-slate-400">
         Connect MongoDB Atlas to view ranked prediction standings.
       </div>
     );
   }
 
   return (
-    <section className="overflow-hidden rounded-xl border border-slate-800 bg-[#121a23]">
-      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+    <section className="kb-surface overflow-hidden rounded-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
         <div>
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Trophy className="h-4 w-4 text-amber-400" />
-            Prediction Leaderboard
+          <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-wide text-white">
+            <Trophy className="h-4 w-4 text-[#c6f135]" aria-hidden="true" />
+            Leaderboard
           </h2>
-          <p className="text-[11px] text-slate-400">
-            Ranked by points, then exact hits, then user ID. Summed from scored overs only.
+          <p className="mt-0.5 text-xs text-slate-400">
+            Ranked by points, then exact hits. Scored overs only.
           </p>
         </div>
         <button
           type="button"
           onClick={() => void fetchLeaderboard()}
           disabled={loading}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+          className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Refresh
         </button>
       </div>
 
       {error && (
-        <div role="alert" className="border-b border-slate-800 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+        <div
+          role="alert"
+          className="border-b border-white/[0.08] bg-rose-500/10 px-5 py-3 text-xs font-medium text-rose-200"
+        >
           {error}
         </div>
       )}
 
-      {entries.length === 0 ? (
-        <div className="px-4 py-10 text-center text-sm text-slate-400">
-          {loading
-            ? 'Loading standings...'
-            : 'No scored predictions yet. Place a prediction before the next over starts!'}
+      {loading && entries.length === 0 ? (
+        <div className="space-y-3 p-5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-10 rounded-lg bg-white/[0.05] animate-skeleton" />
+          ))}
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="px-5 py-12 text-center text-sm text-slate-400">
+          No scored predictions yet. Lock a pick before the next over starts.
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs tabular-nums">
+          <table className="w-full min-w-[360px] text-left text-xs tabular-nums">
             <caption className="sr-only">Prediction leaderboard standings</caption>
-            <thead className="border-b border-slate-800/80 text-[11px] uppercase tracking-wider text-slate-500">
+            <thead className="border-b border-white/[0.06] text-[11px] text-slate-500">
               <tr>
-                <th scope="col" className="px-4 py-2.5 font-medium">Rank</th>
-                <th scope="col" className="px-2 py-2.5 font-medium">Fan</th>
-                <th scope="col" className="px-2 py-2.5 text-right font-medium">Exact</th>
-                <th scope="col" className="px-2 py-2.5 text-right font-medium">Scored</th>
-                <th scope="col" className="px-4 py-2.5 text-right font-medium">Points</th>
+                <th scope="col" className="px-5 py-2.5 font-medium">Rank</th>
+                <th scope="col" className="px-3 py-2.5 font-medium">Fan</th>
+                <th scope="col" className="px-3 py-2.5 text-right font-medium">Exact</th>
+                <th scope="col" className="px-3 py-2.5 text-right font-medium">Overs</th>
+                <th scope="col" className="px-5 py-2.5 text-right font-medium">Points</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-white/[0.05]">
               {entries.map((row) => {
                 const isMe = currentUserId !== null && row.userId === currentUserId;
+                const rankColor =
+                  row.rank === 1
+                    ? 'text-[#c6f135]'
+                    : row.rank === 2
+                      ? 'text-slate-100'
+                      : row.rank === 3
+                        ? 'text-amber-300'
+                        : 'text-slate-500';
                 return (
                   <tr
                     key={row.userId}
-                    className={isMe ? 'bg-emerald-500/10' : 'hover:bg-slate-800/25'}
+                    className={`transition ${
+                      isMe ? 'bg-[#c6f135]/[0.08]' : 'hover:bg-white/[0.025]'
+                    }`}
                   >
-                    <td className="px-4 py-3 font-semibold text-slate-300">#{row.rank}</td>
-                    <td className="px-2 py-3 font-medium text-white">
-                      {row.name}
+                    <td className={`px-5 py-3.5 font-display text-lg font-extrabold ${rankColor}`}>
+                      #{row.rank}
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <span className="text-sm font-semibold text-white">{row.name}</span>
                       {isMe && (
-                        <span className="ml-2 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                        <span className="ml-2 text-[11px] font-semibold text-[#c6f135]">
                           You
                         </span>
                       )}
                     </td>
-                    <td className="px-2 py-3 text-right text-slate-300">{row.exactHits}</td>
-                    <td className="px-2 py-3 text-right text-slate-400">{row.scoredCount}</td>
-                    <td className="px-4 py-3 text-right text-sm font-bold text-amber-300">
+                    <td className="px-3 py-3.5 text-right font-mono text-slate-300">
+                      {row.exactHits}
+                    </td>
+                    <td className="px-3 py-3.5 text-right font-mono text-slate-400">
+                      {row.scoredCount}
+                    </td>
+                    <td className="px-5 py-3.5 text-right font-display text-xl font-bold text-white">
                       {row.points}
                     </td>
                   </tr>

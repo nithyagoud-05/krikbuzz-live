@@ -40,7 +40,7 @@ export function AskPanel({ matchId, dbReady, onJumpToSeq }: AskPanelProps) {
       });
       const data = (await res.json().catch(() => ({}))) as AskResponse & { error?: string };
       if (!res.ok) {
-        setError(data.error ?? `HTTP ${res.status}: Could not process question.`);
+        setError(data.error ?? `Could not process question (${res.status}).`);
         return;
       }
       setHistory((prev) => [{ q: trimmed, res: data }, ...prev].slice(0, 10));
@@ -59,40 +59,42 @@ export function AskPanel({ matchId, dbReady, onJumpToSeq }: AskPanelProps) {
 
   if (!dbReady) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-[#121a23] px-4 py-10 text-center text-sm text-slate-400">
+      <div className="kb-surface rounded-2xl px-5 py-12 text-center text-sm text-slate-400">
         Connect MongoDB Atlas to ask grounded questions about stored match deliveries.
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4 sm:p-5">
+    <div className="space-y-5">
+      <section className="kb-surface rounded-2xl p-5">
         <div className="flex items-start gap-2.5">
-          <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          <Sparkles className="mt-1 h-4 w-4 shrink-0 text-[#c6f135]" aria-hidden="true" />
           <div>
-            <h2 className="text-sm font-semibold text-white">Ask the Match</h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              AI only chooses a query type. Every score, player stat, and evidence sequence number is computed from stored balls — unsupported or injected prompts are refused.
+            <h2 className="font-display text-xl font-bold tracking-wide text-white">
+              Ask the Match
+            </h2>
+            <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+              AI only classifies your question. Every score, stat, and cited delivery is computed directly from stored balls.
             </p>
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="mt-4 flex flex-wrap gap-2">
           {SUGGESTIONS.map((s) => (
             <button
               key={s}
               type="button"
               disabled={asking}
               onClick={() => void submitQuestion(s)}
-              className="min-h-[36px] rounded-lg border border-slate-700 bg-[#0b1117] px-2.5 text-[11px] font-medium text-slate-300 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-50"
+              className="min-h-[36px] rounded-lg border border-white/10 bg-[#0b1019] px-3 text-xs font-medium text-slate-300 transition hover:border-[#c6f135]/45 hover:text-white disabled:opacity-50"
             >
               {s}
             </button>
           ))}
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-3 flex items-center gap-2">
+        <form onSubmit={handleSubmit} className="mt-4 flex items-center gap-2">
           <input
             type="text"
             maxLength={240}
@@ -100,13 +102,13 @@ export function AskPanel({ matchId, dbReady, onJumpToSeq }: AskPanelProps) {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask about score, overs, extras, players..."
-            className="min-h-[44px] flex-1 rounded-lg border border-slate-700 bg-[#0b1117] px-3.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+            className="min-h-[46px] min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b1019] px-4 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
           />
           <button
             type="submit"
             disabled={asking || question.trim().length < 3}
             aria-label="Submit question"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="inline-flex min-h-[46px] min-w-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#c6f135] px-5 text-sm font-bold text-[#090d14] transition hover:bg-[#d5f75c] active:scale-[0.98] disabled:bg-white/[0.08] disabled:text-slate-500"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">{asking ? 'Checking...' : 'Ask'}</span>
@@ -114,56 +116,54 @@ export function AskPanel({ matchId, dbReady, onJumpToSeq }: AskPanelProps) {
         </form>
 
         {error && (
-          <p
-            role="alert"
-            className="mt-2.5 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-200"
-          >
+          <p role="alert" className="mt-3 text-xs font-medium text-rose-300">
             {error}
           </p>
         )}
       </section>
 
       {history.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-[#121a23] px-4 py-8 text-center text-xs text-slate-400">
-          Pick a suggested question above or ask your own factual question.
+        <div className="kb-surface rounded-2xl px-5 py-10 text-center">
+          <HelpCircle className="mx-auto h-6 w-6 text-slate-600" aria-hidden="true" />
+          <p className="mt-2 text-sm text-slate-400">
+            Pick a suggested question above or ask anything factual about the match.
+          </p>
         </div>
       ) : (
         <div className="space-y-3" aria-live="polite" aria-label="Match answers">
           {history.map((item, idx) => (
             <article
               key={`${idx}-${item.q}`}
-              className="rounded-xl border border-slate-800 bg-[#121a23] p-4"
+              className="kb-surface animate-ball-arrive rounded-2xl p-5"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-medium text-slate-400">“{item.q}”</p>
-                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase">
-                  {item.res.refused ? (
-                    <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-amber-300">
-                      <ShieldAlert className="h-3 w-3" />
-                      Refused
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
-                      <Sparkles className="h-3 w-3" />
-                      Computed ({item.res.routerSource})
-                    </span>
-                  )}
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <p className="font-medium text-slate-400">“{item.q}”</p>
+                {item.res.refused ? (
+                  <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                    Refused
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 font-medium text-[#c6f135]">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    Verified · {item.res.routerSource}
+                  </span>
+                )}
               </div>
 
-              <p className="mt-2 text-sm text-white">{item.res.answer}</p>
+              <p className="mt-2.5 text-sm leading-relaxed text-white">{item.res.answer}</p>
 
               {item.res.evidenceSeqs.length > 0 && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-2.5 text-[11px]">
-                  <span className="text-slate-400">Evidence balls:</span>
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3 text-xs">
+                  <span className="text-slate-500">Evidence balls:</span>
                   {item.res.evidenceSeqs.map((seq) => (
                     <button
                       key={seq}
                       type="button"
                       onClick={() => onJumpToSeq(seq)}
-                      className="rounded border border-slate-700 bg-[#0b1117] px-2 py-0.5 font-mono text-emerald-300 hover:border-emerald-500/50 hover:bg-emerald-500/10 tabular-nums"
+                      className="min-h-[32px] rounded-lg border border-white/10 bg-[#0b1019] px-2.5 font-mono text-[11px] text-[#c6f135] tabular-nums transition hover:border-[#c6f135]/45 hover:bg-[#c6f135]/10"
                     >
-                      seq #{seq}
+                      #{seq}
                     </button>
                   ))}
                 </div>

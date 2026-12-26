@@ -24,9 +24,9 @@ interface OversResponse {
 }
 
 const BUCKETS: { value: PredictionBucket; label: string; hint: string }[] = [
-  { value: '0-5', label: '0–5 runs', hint: 'Tight over / wicket' },
-  { value: '6-10', label: '6–10 runs', hint: 'Steady scoring' },
-  { value: '11+', label: '11+ runs', hint: 'Big hitting over' },
+  { value: '0-5', label: '0–5', hint: 'Tight over or wicket' },
+  { value: '6-10', label: '6–10', hint: 'Steady rotation' },
+  { value: '11+', label: '11+', hint: 'Big hitting over' },
 ];
 
 export function PredictPanel({
@@ -142,7 +142,7 @@ export function PredictPanel({
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setFeedback({ kind: 'err', text: `HTTP ${res.status}: ${data.error ?? 'Rejected'}` });
+        setFeedback({ kind: 'err', text: data.error ?? `Rejected (${res.status})` });
         return;
       }
       setFeedback({
@@ -159,7 +159,7 @@ export function PredictPanel({
 
   if (!dbReady) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-[#121a23] px-4 py-10 text-center text-sm text-slate-400">
+      <div className="kb-surface rounded-2xl px-5 py-12 text-center text-sm text-slate-400">
         Connect MongoDB Atlas to place atomic over predictions and score points.
       </div>
     );
@@ -170,68 +170,71 @@ export function PredictPanel({
   const alreadyPredicted = myRunPredMap.get(`${selectedInnings}:${selectedOver}`);
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-5">
+      <section className="kb-surface rounded-2xl p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-              <Target className="h-4 w-4 text-emerald-400" />
-              Predict Next Over Runs
+            <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-wide text-white">
+              <Target className="h-4 w-4 text-[#c6f135]" aria-hidden="true" />
+              Predict Next Over
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Exact bucket: <strong className="text-emerald-300">10 pts</strong> · Adjacent bucket:{' '}
-              <strong className="text-amber-300">3 pts</strong> · Locked before the first delivery (including wides &amp; no-balls).
+            <p className="mt-1 text-xs text-slate-400">
+              Exact pick <span className="font-semibold text-[#c6f135]">+10 pts</span>
+              <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+              Adjacent <span className="font-semibold text-amber-300">+3 pts</span>
+              <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+              Locks before the first delivery (incl. wides &amp; no-balls).
             </p>
           </div>
           <button
             type="button"
             onClick={() => void fetchData()}
             disabled={loading}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh
           </button>
         </div>
 
         {error && (
-          <p
-            role="alert"
-            className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-          >
+          <p role="alert" className="mt-4 text-xs font-medium text-rose-300">
             {error}
           </p>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-5">
           {/* Innings selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-slate-400">Innings:</span>
-            {([1, 2] as const).map((inn) => {
-              const disabled = oversState ? inn < oversState.currentInnings : false;
-              return (
-                <button
-                  key={inn}
-                  type="button"
-                  disabled={disabled}
-                  aria-pressed={selectedInnings === inn}
-                  onClick={() => setSelectedInnings(inn)}
-                  className={`min-h-[38px] rounded-lg border px-3.5 text-xs font-medium transition ${
-                    selectedInnings === inn
-                      ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                      : 'border-slate-700 bg-[#0b1117] text-slate-300 hover:bg-slate-800'
-                  } disabled:opacity-40`}
-                >
-                  Innings {inn}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-medium text-slate-400">Innings</span>
+            <div className="inline-flex rounded-lg bg-[#0b1019] p-1 border border-white/[0.06] text-xs">
+              {([1, 2] as const).map((inn) => {
+                const disabled = oversState ? inn < oversState.currentInnings : false;
+                const active = selectedInnings === inn;
+                return (
+                  <button
+                    key={inn}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={active}
+                    onClick={() => setSelectedInnings(inn)}
+                    className={`min-h-[38px] whitespace-nowrap rounded-md px-4 font-semibold transition ${
+                      active
+                        ? 'bg-white/[0.12] text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    } disabled:opacity-35`}
+                  >
+                    Innings {inn}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Over selector grid */}
           <div>
-            <span className="mb-2 block text-xs font-medium text-slate-400">Select Over (1-indexed)</span>
-            <div className="grid grid-cols-5 gap-2">
+            <span className="mb-2.5 block text-xs font-medium text-slate-400">Select over</span>
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
               {Array.from({ length: maxOvers }, (_, idx) => idx + 1).map((ov) => {
                 const st = overStatusMap.get(`${selectedInnings}:${ov}`);
                 const pred = myRunPredMap.get(`${selectedInnings}:${ov}`);
@@ -245,27 +248,31 @@ export function PredictPanel({
                     aria-pressed={isSelected}
                     aria-label={`Over ${ov}, ${st?.status ?? 'open'}`}
                     onClick={() => setSelectedOver(ov)}
-                    className={`flex min-h-[56px] flex-col items-center justify-center rounded-lg border px-1 py-1.5 text-xs tabular-nums transition ${
+                    className={`flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-0.5 py-2 text-xs tabular-nums transition sm:px-1 ${
                       isSelected
-                        ? 'border-emerald-400 bg-emerald-500/15 text-white ring-1 ring-emerald-400/40'
+                        ? 'border-[#c6f135] bg-[#c6f135]/12 text-white'
                         : locked
-                          ? 'border-slate-800 bg-[#0b1117]/70 text-slate-500'
-                          : 'border-slate-700 bg-[#0b1117] text-slate-200 hover:border-slate-500'
+                          ? 'border-white/[0.05] bg-[#0b1019]/60 text-slate-500 hover:border-white/15'
+                          : 'border-white/10 bg-[#0b1019] text-slate-200 hover:border-white/25'
                     }`}
                   >
-                    <span className="font-semibold">Ov {ov}</span>
-                    <span className="mt-0.5 flex items-center gap-0.5 text-[10px]">
+                    <span className="font-display text-sm font-bold leading-none sm:text-base">
+                      Ov {ov}
+                    </span>
+                    <span className="flex max-w-full items-center gap-0.5 text-[9.5px] font-medium sm:gap-1 sm:text-[10px]">
                       {st?.status === 'scored' ? (
-                        <span className="text-emerald-300">{st.runs}r</span>
+                        <span className="font-mono text-emerald-300">{st.runs}r</span>
                       ) : st?.status === 'locked' ? (
                         <>
-                          <Lock className="h-2.5 w-2.5" /> Locked
+                          <Lock className="h-2.5 w-2.5 shrink-0 text-amber-300" aria-hidden="true" />
+                          <span className="truncate text-amber-200/80">Locked</span>
                         </>
                       ) : pred ? (
-                        <span className="text-amber-300">{pred.bucket}</span>
+                        <span className="truncate font-mono text-[#c6f135]">{pred.bucket}</span>
                       ) : (
                         <>
-                          <Clock className="h-2.5 w-2.5 text-emerald-400" /> Open
+                          <Clock className="h-2.5 w-2.5 shrink-0 text-[#c6f135]" aria-hidden="true" />
+                          <span className="truncate text-slate-300">Open</span>
                         </>
                       )}
                     </span>
@@ -275,51 +282,62 @@ export function PredictPanel({
             </div>
           </div>
 
-          {/* Bucket cards */}
-          <div className="grid gap-2 sm:grid-cols-3">
-            {BUCKETS.map((b) => {
-              const active = selectedBucket === b.value;
-              return (
-                <button
-                  key={b.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSelectedBucket(b.value)}
-                  className={`flex min-h-[60px] flex-col items-start justify-center rounded-lg border px-3.5 py-2.5 text-left transition ${
-                    active
-                      ? 'border-emerald-400 bg-emerald-500/15 text-white'
-                      : 'border-slate-700 bg-[#0b1117] text-slate-200 hover:border-slate-500'
-                  }`}
-                >
-                  <span className="text-sm font-bold tabular-nums">{b.label}</span>
-                  <span className="text-[11px] text-slate-400">{b.hint}</span>
-                </button>
-              );
-            })}
+          {/* Bucket selection cards */}
+          <div>
+            <span className="mb-2.5 block text-xs font-medium text-slate-400">
+              Projected runs in over
+            </span>
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              {BUCKETS.map((b) => {
+                const active = selectedBucket === b.value;
+                return (
+                  <button
+                    key={b.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedBucket(b.value)}
+                    className={`flex min-h-[76px] flex-col items-start justify-center rounded-xl border px-4 py-3 text-left transition ${
+                      active
+                        ? 'border-[#c6f135] bg-[#c6f135]/12 text-white'
+                        : 'border-white/10 bg-[#0b1019] text-slate-200 hover:border-white/25'
+                    }`}
+                  >
+                    <span className="font-display text-2xl font-extrabold leading-none tabular-nums">
+                      {b.label}
+                      <span className="ml-1 font-sans text-xs font-medium text-slate-400">
+                        runs
+                      </span>
+                    </span>
+                    <span className="mt-1.5 text-xs text-slate-400">{b.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Submit row */}
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="submit"
               disabled={submitting || !token || activeSlotStatus !== 'open' || Boolean(alreadyPredicted)}
-              className="min-h-[44px] rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              className="min-h-[46px] rounded-xl bg-[#c6f135] px-6 text-sm font-bold text-[#090d14] transition hover:bg-[#d5f75c] active:scale-[0.99] disabled:bg-white/[0.08] disabled:text-slate-400"
             >
               {submitting
-                ? 'Submitting...'
+                ? 'Locking pick...'
                 : !token
                   ? 'Sign in to predict'
                   : alreadyPredicted
-                    ? `Predicted: ${alreadyPredicted.bucket}`
+                    ? `Predicted: ${alreadyPredicted.bucket} runs`
                     : activeSlotStatus === 'scored'
                       ? 'Over scored'
                       : activeSlotStatus === 'locked'
                         ? 'Over locked'
-                        : `Lock ${selectedBucket} for Inn ${selectedInnings} Ov ${selectedOver}`}
+                        : `Lock ${selectedBucket} · Inn ${selectedInnings} Ov ${selectedOver}`}
             </button>
             {alreadyPredicted && (
-              <span className="inline-flex items-center gap-1 text-xs text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" />
-                Saved ({alreadyPredicted.bucket})
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#c6f135]">
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                Saved for scoring
               </span>
             )}
           </div>
@@ -328,10 +346,8 @@ export function PredictPanel({
         {feedback && (
           <p
             role={feedback.kind === 'err' ? 'alert' : 'status'}
-            className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
-              feedback.kind === 'ok'
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                : 'border-red-500/35 bg-red-500/10 text-red-200'
+            className={`mt-4 text-xs font-medium ${
+              feedback.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
             }`}
           >
             {feedback.text}
@@ -340,53 +356,62 @@ export function PredictPanel({
       </section>
 
       {/* Prediction history */}
-      <section className="rounded-xl border border-slate-800 bg-[#121a23]">
-        <div className="border-b border-slate-800 px-4 py-3">
-          <h3 className="text-sm font-semibold text-white">Your Predictions</h3>
+      <section className="kb-surface overflow-hidden rounded-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
+          <h3 className="font-display text-lg font-bold tracking-wide text-white">
+            Your Predictions
+          </h3>
+          {token && myPredictions.length > 0 && (
+            <span className="font-mono text-xs tabular-nums text-slate-400">
+              {myPredictions.length} total
+            </span>
+          )}
         </div>
         {!token ? (
-          <p className="px-4 py-6 text-center text-xs text-slate-400">
-            Sign in to view your prediction history and points.
+          <p className="px-5 py-8 text-center text-sm text-slate-400">
+            Sign in to track your predictions and points.
           </p>
         ) : myPredictions.length === 0 ? (
-          <p className="px-4 py-6 text-center text-xs text-slate-400">
-            No predictions placed yet. Pick an open over above!
+          <p className="px-5 py-8 text-center text-sm text-slate-400">
+            No predictions yet. Pick an open over above to play.
           </p>
         ) : (
-          <ul className="divide-y divide-slate-800/70">
+          <ul className="divide-y divide-white/[0.05]">
             {myPredictions.map((p) => (
               <li
                 key={`${p.runId}:${p.innings}:${p.over}`}
-                className="flex items-center justify-between gap-3 px-4 py-3 text-xs tabular-nums"
+                className="flex items-center justify-between gap-3 px-5 py-3.5 text-xs tabular-nums transition hover:bg-white/[0.025]"
               >
-                <div>
-                  <span className="font-semibold text-white">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-white">
                     Inn {p.innings}, Over {p.over}
-                  </span>
-                  <span className="ml-2 text-slate-400">Picked {p.bucket}</span>
-                  {p.actualRuns !== null && p.actualRuns !== undefined && (
-                    <span className="ml-2 text-slate-300">
-                      → Actual {p.actualRuns} ({p.actualBucket})
-                    </span>
+                  </div>
+                  <div className="mt-0.5 text-slate-400">
+                    Pick <span className="font-mono text-slate-200">{p.bucket}</span>
+                    {p.actualRuns !== null && p.actualRuns !== undefined && (
+                      <>
+                        <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+                        <span>
+                          Actual{' '}
+                          <span className="font-mono text-white">
+                            {p.actualRuns} ({p.actualBucket})
+                          </span>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right font-mono text-xs font-bold">
+                  {p.points === null ? (
+                    <span className="text-slate-400">Pending</span>
+                  ) : p.points === 10 ? (
+                    <span className="text-[#c6f135]">+10 Exact</span>
+                  ) : p.points === 3 ? (
+                    <span className="text-amber-300">+3 Close</span>
+                  ) : (
+                    <span className="text-slate-500">0 pts</span>
                   )}
                 </div>
-                {p.points === null ? (
-                  <span className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-300">
-                    Pending
-                  </span>
-                ) : p.points === 10 ? (
-                  <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-300">
-                    +10 Exact
-                  </span>
-                ) : p.points === 3 ? (
-                  <span className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-300">
-                    +3 Close
-                  </span>
-                ) : (
-                  <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-400">
-                    0 pts
-                  </span>
-                )}
               </li>
             ))}
           </ul>
