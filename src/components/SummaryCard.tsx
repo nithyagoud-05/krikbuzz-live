@@ -54,12 +54,16 @@ export function SummaryCard({ matchId, innings, dbReady, onJumpToSeq }: SummaryC
           {summary && !summary.unavailable && (
             <span
               className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
-                summary.narrativeSource === 'ai_generated'
+                summary.narrativeSource === 'ai_generated' || summary.narrativeSource === 'ai_cached'
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                   : 'border-slate-600 bg-slate-800 text-slate-300'
               }`}
             >
-              {summary.narrativeSource === 'ai_generated' ? 'AI wording' : 'Template fallback'}
+              {summary.narrativeSource === 'ai_generated'
+                ? 'AI wording'
+                : summary.narrativeSource === 'ai_cached'
+                  ? 'AI cached'
+                  : 'Template fallback'}
             </span>
           )}
           {summary && !summary.unavailable && !summary.completed && (

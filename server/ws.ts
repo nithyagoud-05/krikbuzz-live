@@ -7,6 +7,7 @@ import { getEarliestRetainedSeq, onBallPublished, onOverScored } from './engine.
 
 const MAX_BUFFERED_BYTES = 512 * 1024;
 const MAX_REPLAY_BUFFER = 500;
+const MAX_REPLAY_QUERY = 1000;
 const MAX_WS_PAYLOAD_BYTES = 4 * 1024;
 const MAX_CONNECTIONS_PER_IP = 100;
 const MAX_UNEXPECTED_MESSAGES = 5;
@@ -223,6 +224,7 @@ async function handleConnection(ws: WebSocket, reqUrl: string, ip: string): Prom
       balls
         .find({ matchId, seq: { $gt: since } }, { projection: { _id: 0 } })
         .sort({ seq: 1 })
+        .limit(MAX_REPLAY_QUERY)
         .toArray(),
     ]);
 
@@ -246,6 +248,14 @@ async function handleConnection(ws: WebSocket, reqUrl: string, ip: string): Prom
         since,
         earliestRetainedSeq,
         message: 'Full recovery is unavailable because deliveries older than the retention window were pruned.',
+      });
+    } else if (missedBalls.length >= MAX_REPLAY_QUERY) {
+      safeSend(client, {
+        type: 'gap_warning',
+        matchId,
+        since,
+        earliestRetainedSeq: missedBalls[0]?.seq ?? since,
+        message: `Replay was capped at ${MAX_REPLAY_QUERY} deliveries; reconnect with the latest seq or refresh scorecard.`,
       });
     }
 

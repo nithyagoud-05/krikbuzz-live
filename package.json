@@ -8,7 +8,7 @@
     "build": "vite build",
     "start": "node server.ts",
     "preview": "vite preview",
-    "test": "node --test tests/cricket.test.ts tests/phase2.test.ts tests/phase3.test.ts tests/phase4.test.ts tests/phase5-breaker.test.ts",
+    "test": "node --test tests/cricket.test.ts tests/phase2.test.ts tests/phase3.test.ts tests/phase4.test.ts tests/phase5-breaker.test.ts tests/phase5-recovery.test.ts tests/env.test.ts",
     "test:contract": "node --test tests/phase1-contract.test.ts tests/phase2-contract.test.ts tests/phase3-contract.test.ts tests/phase4-contract.test.ts tests/security.test.ts",
     "test:load": "node --test tests/ws-load.test.ts",
     "clean": "rm -rf dist server.js",

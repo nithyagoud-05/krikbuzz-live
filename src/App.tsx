@@ -211,9 +211,6 @@ export default function App() {
   const [wsState, setWsState] = useState<WsState>('connecting');
   const [gapWarning, setGapWarning] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [duplicatesSkipped, setDuplicatesSkipped] = useState(0);
-  const [gapsRefetched, setGapsRefetched] = useState(0);
-  const [lastReplayedCount, setLastReplayedCount] = useState(0);
 
   // Auth held strictly in React memory (never localStorage/sessionStorage).
   const [token, setToken] = useState<string | null>(null);
@@ -260,11 +257,8 @@ export default function App() {
   const mergeBalls = useCallback((incoming: BallDoc[]) => {
     if (incoming.length === 0) return;
     const fresh: BallDoc[] = [];
-    let dupCount = 0;
-
     for (const ball of incoming) {
       if (seenSeqsRef.current.has(ball.seq)) {
-        dupCount += 1;
         continue;
       }
       seenSeqsRef.current.add(ball.seq);
@@ -273,8 +267,6 @@ export default function App() {
         lastSeqRef.current = ball.seq;
       }
     }
-
-    if (dupCount > 0) setDuplicatesSkipped((c) => c + dupCount);
 
     if (fresh.length > 0) {
       setBalls((prev) => {
@@ -319,7 +311,6 @@ export default function App() {
         }
         if (Array.isArray(data.balls)) {
           mergeBalls(data.balls);
-          setGapsRefetched((c) => c + 1);
         }
       } finally {
         refetchingRef.current = false;
@@ -469,7 +460,6 @@ export default function App() {
         return;
       }
       if (msg.type === 'sync_complete') {
-        setLastReplayedCount(msg.replayedCount);
         setWsState('live');
         return;
       }
@@ -918,8 +908,7 @@ export default function App() {
                   )}
                 </div>
                 <p className="font-mono text-[11px] tabular-nums text-slate-400">
-                  seq #{lastSeqRef.current} · replayed {lastReplayedCount} · dupes{' '}
-                  {duplicatesSkipped}
+                  Ball #{lastSeqRef.current}
                 </p>
                 {dbReady && (
                   <button
@@ -1007,7 +996,7 @@ export default function App() {
                 <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
                   <h2 className="text-sm font-semibold text-white">Live Ball Feed</h2>
                   <span className="text-xs tabular-nums text-slate-400">
-                    {balls.length} received · gap refetches {gapsRefetched}
+                    {displayFeed.length} recent balls
                   </span>
                 </div>
                 {matchError && (
@@ -1170,7 +1159,7 @@ export default function App() {
                 </div>
                 <p className="text-slate-400">{user.email}</p>
                 <p className="text-[11px] text-slate-500">
-                  Bearer JWT held in React memory only.
+                  Session clears when you refresh or sign out.
                 </p>
               </div>
             ) : (
@@ -1253,60 +1242,62 @@ export default function App() {
             )}
           </section>
 
-          <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4">
-            <h2 className="text-sm font-semibold text-white">Simulator Control (Admin)</h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Admin-only. Signed-out calls return 401; fan calls return 403.
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={simBusy}
-                onClick={() => void handleSimulateAction('step')}
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-50"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                Step ball
-              </button>
-              <button
-                type="button"
-                disabled={simBusy}
-                onClick={() => void handleSimulateAction('next_run')}
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-50"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                New run
-              </button>
-              <button
-                type="button"
-                disabled={simBusy}
-                onClick={() => void handleSimulateAction('start')}
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5" />
-                Start loop
-              </button>
-              <button
-                type="button"
-                disabled={simBusy}
-                onClick={() => void handleSimulateAction('pause')}
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-medium text-amber-300 hover:bg-amber-500/25 disabled:opacity-50"
-              >
-                <Pause className="h-3.5 w-3.5" />
-                Pause loop
-              </button>
-            </div>
-            {simMsg && (
-              <p
-                role={simMsg.kind === 'err' ? 'alert' : 'status'}
-                className={`mt-2.5 text-xs ${
-                  simMsg.kind === 'ok' ? 'text-emerald-300' : 'text-red-300'
-                }`}
-              >
-                {simMsg.text}
+          {user?.role === 'admin' && (
+            <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4">
+              <h2 className="text-sm font-semibold text-white">Simulator Control (Admin)</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Admin match simulator controls for stepping deliveries and managing the live loop.
               </p>
-            )}
-          </section>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={simBusy}
+                  onClick={() => void handleSimulateAction('step')}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  Step ball
+                </button>
+                <button
+                  type="button"
+                  disabled={simBusy}
+                  onClick={() => void handleSimulateAction('next_run')}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  New run
+                </button>
+                <button
+                  type="button"
+                  disabled={simBusy}
+                  onClick={() => void handleSimulateAction('start')}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Start loop
+                </button>
+                <button
+                  type="button"
+                  disabled={simBusy}
+                  onClick={() => void handleSimulateAction('pause')}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-medium text-amber-300 hover:bg-amber-500/25 disabled:opacity-50"
+                >
+                  <Pause className="h-3.5 w-3.5" />
+                  Pause loop
+                </button>
+              </div>
+              {simMsg && (
+                <p
+                  role={simMsg.kind === 'err' ? 'alert' : 'status'}
+                  className={`mt-2.5 text-xs ${
+                    simMsg.kind === 'ok' ? 'text-emerald-300' : 'text-red-300'
+                  }`}
+                >
+                  {simMsg.text}
+                </p>
+              )}
+            </section>
+          )}
 
           {sysStatus && (
             <section className="rounded-xl border border-slate-800 bg-[#121a23] p-4 text-xs tabular-nums text-slate-400 space-y-1.5">

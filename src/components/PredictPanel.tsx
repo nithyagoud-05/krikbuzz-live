@@ -301,7 +301,7 @@ export function PredictPanel({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={submitting || !token}
+              disabled={submitting || !token || activeSlotStatus !== 'open' || Boolean(alreadyPredicted)}
               className="min-h-[44px] rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
             >
               {submitting
@@ -310,9 +310,11 @@ export function PredictPanel({
                   ? 'Sign in to predict'
                   : alreadyPredicted
                     ? `Predicted: ${alreadyPredicted.bucket}`
-                    : activeSlotStatus !== 'open'
-                      ? `Submit anyway (test lock ${activeSlotStatus})`
-                      : `Lock ${selectedBucket} for Inn ${selectedInnings} Ov ${selectedOver}`}
+                    : activeSlotStatus === 'scored'
+                      ? 'Over scored'
+                      : activeSlotStatus === 'locked'
+                        ? 'Over locked'
+                        : `Lock ${selectedBucket} for Inn ${selectedInnings} Ov ${selectedOver}`}
             </button>
             {alreadyPredicted && (
               <span className="inline-flex items-center gap-1 text-xs text-emerald-300">

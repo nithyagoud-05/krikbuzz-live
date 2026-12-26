@@ -197,7 +197,7 @@ export async function generateRecap(
       properties: { narrative: { type: 'string' } },
       required: ['narrative'],
     },
-    maxRetries: 1,
+    maxRetries: 0,
     rawInvoker: options?.rawInvoker,
     validate: (raw) => validateNarrative(raw, 420),
   });
@@ -333,7 +333,7 @@ export async function generateInningsSummary(
       properties: { narrative: { type: 'string' } },
       required: ['narrative'],
     },
-    maxRetries: 1,
+    maxRetries: 0,
     rawInvoker: options?.rawInvoker,
     validate: (raw) => validateNarrative(raw, 480),
   });

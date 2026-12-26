@@ -1,16 +1,18 @@
 import type {
+  BallDoc,
   LeaderboardEntry,
   OverStatusItem,
   PredictionBucket,
   PredictionSummary,
 } from '../shared/cricket.ts';
 import {
+  buildScorecard,
   getOverBucket,
   rankLeaderboardRows,
   scorePredictionBucket,
 } from '../shared/cricket.ts';
 import { getCollections, withTransaction } from './db.ts';
-import type { PredictionDoc } from './db.ts';
+import type { Collections, PredictionDoc } from './db.ts';
 
 export class PredictionError extends Error {
   status: number;
@@ -168,18 +170,40 @@ export interface ScoredOverResult {
 }
 
 /**
- * Idempotent over scorer: recomputes total runs (including extras) from stored balls
- * and sets exact points on each prediction. Safe to run any number of times.
+ * Pure check determining whether an over is definitively complete based strictly on persisted balls.
+ * - Normal over: 6 legal deliveries (wides and no-balls do NOT count as legal balls).
+ * - Early innings/match end: innings completed via all-out or successful chase on that final over.
+ * Incomplete or abandoned partial overs (e.g. from forceNextRun) return false.
  */
-export async function scoreOverPredictions(
+export function isOverCompleteForScoring(
+  runBalls: readonly BallDoc[],
+  innings: 1 | 2,
+  over: number,
+  teams: [string, string],
+  maxOvers: number,
+  wicketsLimit: number,
+): boolean {
+  if (runBalls.length === 0) return false;
+  const sc = buildScorecard(runBalls, teams, maxOvers, wicketsLimit);
+  const inn = sc.innings[innings - 1];
+  const overRow = inn.overSummaries.find((o) => o.over === over);
+  if (!overRow) return false;
+  if (overRow.legalBalls >= 6) return true;
+  if (inn.completed && inn.overSummaries.length > 0) {
+    const lastOverNum = inn.overSummaries[inn.overSummaries.length - 1].over;
+    if (lastOverNum === over) return true;
+  }
+  return false;
+}
+
+export async function scoreOverWithCollections(
+  cols: Pick<Collections, 'balls' | 'overs' | 'predictions'>,
   matchId: string,
   runId: string,
   innings: 1 | 2,
   over: number,
 ): Promise<ScoredOverResult | null> {
-  const { balls, overs, predictions } = getCollections();
-
-  const overBalls = await balls
+  const overBalls = await cols.balls
     .find({ matchId, runId, innings, over }, { projection: { batRuns: 1, extraRuns: 1, _id: 0 } })
     .toArray();
 
@@ -191,26 +215,14 @@ export async function scoreOverPredictions(
   const actualBucket = getOverBucket(totalRuns);
   const nowIso = new Date().toISOString();
 
-  await overs.updateOne(
-    { matchId, runId, innings, over },
-    {
-      $setOnInsert: { matchId, runId, innings, over, createdAt: nowIso },
-      $set: {
-        status: 'scored',
-        runs: totalRuns,
-        bucket: actualBucket,
-        scoredAt: nowIso,
-      },
-    },
-    { upsert: true },
-  );
-
-  const overPredictions = await predictions
+  // Persist prediction results FIRST so a crash before updating overs.status leaves the over
+  // discoverable as 'locked' for recovery instead of prematurely marked 'scored'.
+  const overPredictions = await cols.predictions
     .find({ matchId, runId, innings, over })
     .toArray();
 
   if (overPredictions.length > 0) {
-    await predictions.bulkWrite(
+    await cols.predictions.bulkWrite(
       overPredictions.map((pred) => {
         const { points, exactHit } = scorePredictionBucket(pred.bucket, actualBucket);
         return {
@@ -232,6 +244,20 @@ export async function scoreOverPredictions(
     );
   }
 
+  await cols.overs.updateOne(
+    { matchId, runId, innings, over },
+    {
+      $setOnInsert: { matchId, runId, innings, over, createdAt: nowIso },
+      $set: {
+        status: 'scored',
+        runs: totalRuns,
+        bucket: actualBucket,
+        scoredAt: nowIso,
+      },
+    },
+    { upsert: true },
+  );
+
   return {
     runId,
     innings,
@@ -240,6 +266,129 @@ export async function scoreOverPredictions(
     bucket: actualBucket,
     scoredPredictions: overPredictions.length,
   };
+}
+
+/**
+ * Idempotent over scorer: recomputes total runs (including extras) from stored balls
+ * and sets exact points on each prediction before marking the over scored.
+ */
+export async function scoreOverPredictions(
+  matchId: string,
+  runId: string,
+  innings: 1 | 2,
+  over: number,
+): Promise<ScoredOverResult | null> {
+  return scoreOverWithCollections(getCollections(), matchId, runId, innings, over);
+}
+
+export interface RecoveryResult {
+  recovered: ScoredOverResult[];
+  skippedIncomplete: number;
+}
+
+/**
+ * Finds definitively complete overs that either remain 'locked' (crash/error after ball commit)
+ * or have predictions with points: null (legacy/interrupted bulkWrite after status='scored'),
+ * and idempotently finishes scoring them. Incomplete and abandoned overs are never scored.
+ */
+export async function recoverUnscoredOversWithCollections(
+  cols: Pick<Collections, 'matches' | 'balls' | 'overs' | 'predictions'>,
+  matchId: string,
+): Promise<RecoveryResult> {
+  const match = await cols.matches.findOne(
+    { id: matchId },
+    { projection: { teams: 1, maxOvers: 1, wicketsLimit: 1, _id: 0 } },
+  );
+  if (!match) {
+    return { recovered: [], skippedIncomplete: 0 };
+  }
+
+  const [lockedOvers, pendingPredictions] = await Promise.all([
+    cols.overs
+      .find(
+        { matchId, status: 'locked' },
+        { projection: { runId: 1, innings: 1, over: 1, status: 1, _id: 0 } },
+      )
+      .toArray(),
+    cols.predictions
+      .find(
+        { matchId, points: null },
+        { projection: { runId: 1, innings: 1, over: 1, _id: 0 } },
+      )
+      .toArray(),
+  ]);
+
+  const candidates = new Map<string, { runId: string; innings: 1 | 2; over: number }>();
+  for (const ov of lockedOvers) {
+    candidates.set(`${ov.runId}:${ov.innings}:${ov.over}`, {
+      runId: ov.runId,
+      innings: ov.innings,
+      over: ov.over,
+    });
+  }
+  for (const pred of pendingPredictions) {
+    candidates.set(`${pred.runId}:${pred.innings}:${pred.over}`, {
+      runId: pred.runId,
+      innings: pred.innings,
+      over: pred.over,
+    });
+  }
+
+  if (candidates.size === 0) {
+    return { recovered: [], skippedIncomplete: 0 };
+  }
+
+  const runIds = [...new Set([...candidates.values()].map((c) => c.runId))];
+  const ballsByRun = new Map<string, BallDoc[]>();
+  await Promise.all(
+    runIds.map(async (runId) => {
+      const rows = await cols.balls
+        .find({ matchId, runId }, { projection: { _id: 0 } })
+        .sort({ seq: 1 })
+        .toArray();
+      ballsByRun.set(runId, rows);
+    }),
+  );
+
+  const orderedCandidates = [...candidates.values()].sort(
+    (a, b) => a.runId.localeCompare(b.runId) || a.innings - b.innings || a.over - b.over,
+  );
+
+  const recovered: ScoredOverResult[] = [];
+  let skippedIncomplete = 0;
+
+  for (const cand of orderedCandidates) {
+    const runBalls = ballsByRun.get(cand.runId) ?? [];
+    if (
+      !isOverCompleteForScoring(
+        runBalls,
+        cand.innings,
+        cand.over,
+        match.teams,
+        match.maxOvers,
+        match.wicketsLimit,
+      )
+    ) {
+      skippedIncomplete += 1;
+      continue;
+    }
+    const scored = await scoreOverWithCollections(
+      cols,
+      matchId,
+      cand.runId,
+      cand.innings,
+      cand.over,
+    );
+    if (scored) {
+      recovered.push(scored);
+    }
+  }
+
+  return { recovered, skippedIncomplete };
+}
+
+export async function recoverUnscoredOvers(matchId: string): Promise<RecoveryResult> {
+  return recoverUnscoredOversWithCollections(getCollections(), matchId);
 }
 
 /**

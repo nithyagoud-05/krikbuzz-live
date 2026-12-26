@@ -3,20 +3,49 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const rawJwtSecret = process.env.JWT_SECRET?.trim();
-const jwtSecret = rawJwtSecret && rawJwtSecret.length >= 16
-  ? rawJwtSecret
-  : crypto.randomBytes(32).toString('hex');
+export const MIN_PROD_JWT_SECRET_LENGTH = 32;
+export const MIN_DEV_JWT_SECRET_LENGTH = 16;
 
-if (!rawJwtSecret) {
-  console.warn(
-    '[env] JWT_SECRET is not set. Using a temporary in-memory secret for this process. Set JWT_SECRET before production deployment so tokens persist across restarts.',
-  );
-} else if (rawJwtSecret.length < 16) {
-  console.warn(
-    '[env] JWT_SECRET is shorter than 16 characters. Using a temporary in-memory secret instead.',
-  );
+export function resolveJwtSecret(
+  rawSecret: string | undefined,
+  currentNodeEnv: string,
+  onWarn: (message: string) => void = (message) => console.warn(message),
+): { jwtSecret: string; jwtConfigured: boolean } {
+  const trimmed = rawSecret?.trim() ?? '';
+  const isProduction = currentNodeEnv.trim().toLowerCase() === 'production';
+
+  if (isProduction) {
+    if (!trimmed) {
+      throw new Error(
+        `[env] JWT_SECRET must be set in production (minimum ${MIN_PROD_JWT_SECRET_LENGTH} characters).`,
+      );
+    }
+    if (trimmed.length < MIN_PROD_JWT_SECRET_LENGTH) {
+      throw new Error(
+        `[env] JWT_SECRET must be at least ${MIN_PROD_JWT_SECRET_LENGTH} characters in production.`,
+      );
+    }
+    return { jwtSecret: trimmed, jwtConfigured: true };
+  }
+
+  if (trimmed.length >= MIN_DEV_JWT_SECRET_LENGTH) {
+    return { jwtSecret: trimmed, jwtConfigured: true };
+  }
+
+  if (!trimmed) {
+    onWarn(
+      `[env] JWT_SECRET is not set. Using a temporary in-memory secret for this ${currentNodeEnv || 'development'} process. Set JWT_SECRET (minimum ${MIN_PROD_JWT_SECRET_LENGTH} characters) before production deployment.`,
+    );
+  } else {
+    onWarn(
+      `[env] JWT_SECRET is shorter than ${MIN_DEV_JWT_SECRET_LENGTH} characters. Using a temporary in-memory secret instead.`,
+    );
+  }
+  return { jwtSecret: crypto.randomBytes(32).toString('hex'), jwtConfigured: false };
 }
+
+const nodeEnv = process.env.NODE_ENV?.trim() || 'development';
+const { jwtSecret, jwtConfigured } = resolveJwtSecret(process.env.JWT_SECRET, nodeEnv);
 
 const rawSimInterval = Number(process.env.SIM_INTERVAL_MS);
 const simIntervalMs = Number.isFinite(rawSimInterval) && rawSimInterval >= 500 && rawSimInterval <= 3000
@@ -62,11 +91,11 @@ const aiCommentaryCooldownMs = Number.isFinite(rawAiCooldown) && rawAiCooldown >
 
 export const env = {
   port,
-  nodeEnv: process.env.NODE_ENV ?? 'development',
+  nodeEnv,
   mongodbUri: process.env.MONGODB_URI?.trim() ?? '',
   mongodbDbName: process.env.MONGODB_DB_NAME?.trim() || 'krikbuzz_live',
   jwtSecret,
-  jwtConfigured: Boolean(rawJwtSecret && rawJwtSecret.length >= 16),
+  jwtConfigured,
   corsOrigins,
   adminEmail: process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? '',
   adminPassword: process.env.ADMIN_PASSWORD ?? '',

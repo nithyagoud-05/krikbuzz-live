@@ -10,8 +10,8 @@ import { getCollections, isDbReady, withTransaction } from './db.ts';
 import type { MatchRecord, SimulatorState } from './db.ts';
 import { env } from './env.ts';
 import { enqueueCommentary } from './commentary.ts';
-import { scoreOverPredictions } from './predictions.ts';
-import type { ScoredOverResult } from './predictions.ts';
+import { recoverUnscoredOvers, scoreOverPredictions } from './predictions.ts';
+import type { RecoveryResult, ScoredOverResult } from './predictions.ts';
 
 export const DEMO_MATCH_ID = 'demo';
 
@@ -69,8 +69,63 @@ export interface CustomDeliveryInput {
 const listeners = new Set<BallListener>();
 const overScoredListeners = new Set<OverScoredListener>();
 const writeQueues = new Map<string, Promise<unknown>>();
+const pendingScoringOvers = new Map<string, { runId: string; innings: 1 | 2; over: number }>();
+const MAX_PENDING_SCORING_OVERS = 100;
+const RECOVERY_BACKOFF_MS = 10_000;
+let lastRecoveryAttemptMs = 0;
 let demoTimer: ReturnType<typeof setInterval> | null = null;
 let engineStopped = false;
+
+function pendingOverKey(matchId: string, runId: string, innings: 1 | 2, over: number): string {
+  return `${matchId}:${runId}:${innings}:${over}`;
+}
+
+function trackPendingScoringOver(matchId: string, runId: string, innings: 1 | 2, over: number): void {
+  const key = pendingOverKey(matchId, runId, innings, over);
+  if (!pendingScoringOvers.has(key) && pendingScoringOvers.size >= MAX_PENDING_SCORING_OVERS) {
+    const oldest = pendingScoringOvers.keys().next().value;
+    if (oldest) pendingScoringOvers.delete(oldest);
+  }
+  pendingScoringOvers.set(key, { runId, innings, over });
+}
+
+function clearPendingForMatch(matchId: string, runId: string, innings: 1 | 2, over: number): void {
+  pendingScoringOvers.delete(pendingOverKey(matchId, runId, innings, over));
+}
+
+async function runRecoverySweep(matchId: string): Promise<RecoveryResult> {
+  lastRecoveryAttemptMs = Date.now();
+  const result = await recoverUnscoredOvers(matchId);
+  for (const scored of result.recovered) {
+    clearPendingForMatch(matchId, scored.runId, scored.innings, scored.over);
+    emitOverScored(matchId, scored);
+  }
+  return result;
+}
+
+/**
+ * Serialized, idempotent startup/manual recovery sweep for any completed overs
+ * left 'locked' or with unscored predictions (points: null).
+ */
+export async function recoverUnscoredMatchOvers(matchId: string): Promise<RecoveryResult> {
+  if (!isDbReady()) {
+    return { recovered: [], skippedIncomplete: 0 };
+  }
+  return enqueueMatchWrite(matchId, async () => {
+    try {
+      const result = await runRecoverySweep(matchId);
+      if (result.recovered.length > 0 || result.skippedIncomplete > 0) {
+        console.log(
+          `[engine] Over recovery sweep (${matchId}): recovered=${result.recovered.length}, skippedIncomplete=${result.skippedIncomplete}`,
+        );
+      }
+      return result;
+    } catch (err) {
+      console.error('[engine] Over recovery sweep failed:', err);
+      return { recovered: [], skippedIncomplete: 0 };
+    }
+  });
+}
 
 export function onBallPublished(listener: BallListener): () => void {
   listeners.add(listener);
@@ -192,8 +247,6 @@ function pickSimulatedDelivery(
 
   // Regular scoring distribution tuned so 5-over games regularly hit 45-65 runs & big overs.
   const batRoll = Math.random();
-  const lineupIdx = battingTeamIdx;
-  void lineupIdx;
   if (batRoll < 0.22) return { batRuns: 0, extraType: 'none', extraRuns: 0, wicket: null };
   if (batRoll < 0.56) return { batRuns: 1, extraType: 'none', extraRuns: 0, wicket: null };
   if (batRoll < 0.70) return { batRuns: 2, extraType: 'none', extraRuns: 0, wicket: null };
@@ -211,6 +264,8 @@ async function pruneOldRuns(matchId: string, activeRunId: string, completedRuns:
   const { balls, overs, commentary } = getCollections();
 
   // Retention never removes any ball from the active runId.
+  // predictions and chatMessages are intentionally retained across run rollovers so
+  // historical leaderboard standings and fan chat history remain intact.
   await Promise.all([
     balls.deleteMany({ matchId, runId: { $nin: [...keepSet] } }),
     overs.deleteMany({ matchId, runId: { $nin: [...keepSet] } }),
@@ -541,7 +596,14 @@ export async function generateNextBall(
     }
 
     // Score completed over idempotently outside the ball transaction so scoring never stalls the feed.
+    let scoredCurrentKey: string | null = null;
     if (overToScore) {
+      const currentKey = pendingOverKey(
+        matchId,
+        overToScore.runId,
+        overToScore.innings,
+        overToScore.over,
+      );
       try {
         const scored = await scoreOverPredictions(
           matchId,
@@ -549,11 +611,24 @@ export async function generateNextBall(
           overToScore.innings,
           overToScore.over,
         );
+        clearPendingForMatch(matchId, overToScore.runId, overToScore.innings, overToScore.over);
+        scoredCurrentKey = currentKey;
         if (scored) {
           emitOverScored(matchId, scored);
         }
       } catch (err) {
-        console.error('[engine] Over scoring failed:', err);
+        trackPendingScoringOver(matchId, overToScore.runId, overToScore.innings, overToScore.over);
+        console.error('[engine] Over scoring failed (queued for retry):', err);
+      }
+    }
+
+    // Retry any previously failed overs with backoff (skips duplicate work for the over just scored).
+    const hasPendingOther = [...pendingScoringOvers.keys()].some((k) => k !== scoredCurrentKey);
+    if (hasPendingOther && Date.now() - lastRecoveryAttemptMs >= RECOVERY_BACKOFF_MS) {
+      try {
+        await runRecoverySweep(matchId);
+      } catch (err) {
+        console.error('[engine] Pending over recovery retry failed:', err);
       }
     }
 

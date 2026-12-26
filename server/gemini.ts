@@ -23,12 +23,49 @@ export function isGeminiAvailable(): boolean {
   return env.aiMode === 'auto' && Boolean(env.geminiApiKey);
 }
 
+const MAX_SHARED_COOLDOWN_MS = 3_600_000;
+const sharedQuotaState = {
+  consecutiveTrips: 0,
+  cooldownUntilMs: 0,
+};
+
+export function isGeminiQuotaCoolingDown(now = Date.now()): boolean {
+  return sharedQuotaState.cooldownUntilMs > now;
+}
+
+export function getGeminiQuotaCooldownState(now = Date.now()): {
+  coolingDown: boolean;
+  consecutiveTrips: number;
+  retryAfterMs: number;
+} {
+  const retryAfterMs = Math.max(0, sharedQuotaState.cooldownUntilMs - now);
+  return {
+    coolingDown: retryAfterMs > 0,
+    consecutiveTrips: sharedQuotaState.consecutiveTrips,
+    retryAfterMs,
+  };
+}
+
+export function recordGeminiQuotaHit(now = Date.now()): void {
+  sharedQuotaState.consecutiveTrips += 1;
+  const baseMs = Math.max(5_000, env.aiCommentaryCooldownMs);
+  const exponent = Math.min(sharedQuotaState.consecutiveTrips - 1, 6);
+  const delayMs = Math.min(MAX_SHARED_COOLDOWN_MS, baseMs * 2 ** exponent);
+  sharedQuotaState.cooldownUntilMs = Math.max(sharedQuotaState.cooldownUntilMs, now + delayMs);
+}
+
+export function clearGeminiQuotaCooldown(): void {
+  sharedQuotaState.consecutiveTrips = 0;
+  sharedQuotaState.cooldownUntilMs = 0;
+}
+
 export interface GeminiJsonCallOptions {
   systemInstruction: string;
   inputObj: unknown;
   schema: Record<string, unknown>;
   timeoutMs?: number;
   maxRetries?: number;
+  bypassQuotaCooldown?: boolean;
   onLateRateLimit?: () => void;
   rawInvoker?: (args: { systemInstruction: string; input: string; schema: Record<string, unknown> }) => Promise<string | undefined>;
 }
@@ -92,6 +129,15 @@ export async function callGeminiJson<T>(
     return { ok: false, error: 'Gemini is disabled or not configured', attempts: 0 };
   }
 
+  if (!options.rawInvoker && !options.bypassQuotaCooldown && isGeminiQuotaCoolingDown()) {
+    return {
+      ok: false,
+      error: 'Gemini quota cooldown active',
+      attempts: 0,
+      rateLimited: true,
+    };
+  }
+
   let lastError = 'Unknown error';
   let lastRateLimited = false;
   for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
@@ -106,6 +152,9 @@ export async function callGeminiJson<T>(
       // Catch late SDK rejections after Promise.race timeout (and surface late 429s to circuit breaker).
       invokePromise.catch((lateErr) => {
         if (settled && isRateLimitError(lateErr)) {
+          if (!options.rawInvoker && !options.bypassQuotaCooldown) {
+            recordGeminiQuotaHit();
+          }
           options.onLateRateLimit?.();
         }
       });
@@ -129,6 +178,9 @@ export async function callGeminiJson<T>(
         continue;
       }
 
+      if (!options.rawInvoker) {
+        clearGeminiQuotaCooldown();
+      }
       return { ok: true, data: validated, attempts: attempt };
     } catch (err) {
       settled = true;
@@ -136,6 +188,9 @@ export async function callGeminiJson<T>(
       lastError = sanitizeErrorLabel(err);
       // Never retry on 429/quota errors — immediately surface so callers can open circuit breakers.
       if (lastRateLimited) {
+        if (!options.rawInvoker && !options.bypassQuotaCooldown) {
+          recordGeminiQuotaHit();
+        }
         return { ok: false, error: lastError, attempts: attempt, rateLimited: true };
       }
       if (attempt <= maxRetries) {

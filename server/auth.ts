@@ -194,7 +194,9 @@ export function requireAdmin(req: AuthedRequest, res: Response, next: NextFuncti
     return;
   }
   if (!isDbReady()) {
-    next();
+    res.status(503).json({
+      error: 'Database is currently unavailable. Admin verification required.',
+    });
     return;
   }
   // Confirm the user still exists with admin role in DB (blocks revoked/demoted tokens).
@@ -223,7 +225,10 @@ export async function ensureAdminAccount(): Promise<boolean> {
   const existing = await users.findOne({ email: env.adminEmail });
   if (existing) {
     if (existing.role !== 'admin') {
-      await users.updateOne({ email: env.adminEmail }, { $set: { role: 'admin' } });
+      console.warn(
+        '[auth] Configured ADMIN_EMAIL already belongs to a non-admin account; refusing automatic role promotion.',
+      );
+      return false;
     }
     return true;
   }

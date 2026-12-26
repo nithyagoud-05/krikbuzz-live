@@ -5,7 +5,13 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { ensureAdminAccount } from './server/auth.ts';
 import { closeMongo, connectMongo } from './server/db.ts';
-import { ensureDemoMatch, startDemoSimulator, stopDemoSimulator } from './server/engine.ts';
+import {
+  DEMO_MATCH_ID,
+  ensureDemoMatch,
+  recoverUnscoredMatchOvers,
+  startDemoSimulator,
+  stopDemoSimulator,
+} from './server/engine.ts';
 import { env } from './server/env.ts';
 import { createApiRouter } from './server/routes.ts';
 import { attachWebSocketGateway, closeWebSocketGateway } from './server/ws.ts';
@@ -105,6 +111,7 @@ async function bootstrap(): Promise<void> {
   void connectMongo(async () => {
     await ensureAdminAccount();
     await ensureDemoMatch();
+    await recoverUnscoredMatchOvers(DEMO_MATCH_ID);
     startDemoSimulator();
   });
 

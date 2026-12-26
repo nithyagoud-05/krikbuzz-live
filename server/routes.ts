@@ -116,6 +116,7 @@ function requireDb(_req: Request, res: Response, next: () => void): void {
 }
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const MAX_REPLAY_QUERY = 1000;
 
 function parseSafeId(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -356,11 +357,13 @@ export function createApiRouter(): express.Router {
         balls
           .find({ matchId, seq: { $gt: sinceNum } }, { projection: { _id: 0 } })
           .sort({ seq: 1 })
+          .limit(MAX_REPLAY_QUERY)
           .toArray(),
       ]);
 
       const truncated =
-        sinceNum > 0 && earliestRetainedSeq !== null && sinceNum < earliestRetainedSeq - 1;
+        (sinceNum > 0 && earliestRetainedSeq !== null && sinceNum < earliestRetainedSeq - 1) ||
+        rows.length >= MAX_REPLAY_QUERY;
 
       res.json({
         balls: rows,
