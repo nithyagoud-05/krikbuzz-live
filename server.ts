@@ -3,7 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { ensureAdminAccount } from './server/auth.ts';
+import { ensureAdminAccount, setOriginChecker } from './server/auth.ts';
 import { closeMongo, connectMongo } from './server/db.ts';
 import {
   DEMO_MATCH_ID,
@@ -32,6 +32,7 @@ function isAllowedOrigin(origin: string | undefined, host: string | undefined): 
 }
 
 async function bootstrap(): Promise<void> {
+  setOriginChecker(isAllowedOrigin);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -51,8 +52,9 @@ async function bootstrap(): Promise<void> {
     const host = typeof fwdHost === 'string' ? fwdHost : req.headers.host;
     if (origin && isAllowedOrigin(origin, host)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     }
     if (req.method === 'OPTIONS') {

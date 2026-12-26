@@ -18,7 +18,15 @@ export function apiUrl(path: string): string {
 }
 
 export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(apiUrl(path), init);
+  const headers = new Headers(init?.headers);
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'krikbuzz-live');
+  }
+  return fetch(apiUrl(path), {
+    ...init,
+    headers,
+    credentials: init?.credentials ?? 'include',
+  });
 }
 
 /**

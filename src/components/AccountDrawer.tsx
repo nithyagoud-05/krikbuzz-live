@@ -22,6 +22,9 @@ interface AccountDrawerProps {
   open: boolean;
   onClose: () => void;
   user: PublicUser | null;
+  authStatus: 'checking' | 'authenticated' | 'unauthenticated' | 'unavailable';
+  authRestoreError: string | null;
+  onRetrySession: () => void;
   authMode: 'login' | 'signup';
   setAuthMode: (mode: 'login' | 'signup') => void;
   name: string;
@@ -31,6 +34,7 @@ interface AccountDrawerProps {
   password: string;
   setPassword: (v: string) => void;
   authBusy: boolean;
+  signOutBusy: boolean;
   authMsg: { kind: 'ok' | 'err'; text: string } | null;
   onSubmitAuth: (e: React.FormEvent) => void;
   onSignOut: () => void;
@@ -50,6 +54,9 @@ export function AccountDrawer({
   open,
   onClose,
   user,
+  authStatus,
+  authRestoreError,
+  onRetrySession,
   authMode,
   setAuthMode,
   name,
@@ -59,6 +66,7 @@ export function AccountDrawer({
   password,
   setPassword,
   authBusy,
+  signOutBusy,
   authMsg,
   onSubmitAuth,
   onSignOut,
@@ -126,20 +134,43 @@ export function AccountDrawer({
               </div>
 
               <p className="border-t border-white/[0.06] pt-4 text-xs leading-relaxed text-slate-400">
-                Your session stays in memory only and clears automatically when you refresh or sign out.
+                Your session stays signed in across refreshes using a secure browser cookie and ends immediately when you sign out.
               </p>
 
               <button
                 type="button"
+                disabled={signOutBusy}
                 onClick={onSignOut}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-sm font-semibold text-slate-100 transition hover:border-white/25 hover:bg-white/[0.08]"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-sm font-semibold text-slate-100 transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-60"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                Sign out
+                {signOutBusy ? 'Signing out...' : 'Sign out'}
               </button>
+            </div>
+          ) : authStatus === 'checking' ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+              <RefreshCw className="h-5 w-5 animate-spin text-[#c6f135]" aria-hidden="true" />
+              <p className="text-sm font-medium text-slate-200">Checking your session...</p>
+              <p className="text-xs text-slate-400">Confirming your account with the server.</p>
             </div>
           ) : (
             <form onSubmit={onSubmitAuth} className="space-y-4">
+              {authStatus === 'unavailable' && (
+                <div
+                  role="status"
+                  className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-100"
+                >
+                  <p>{authRestoreError ?? 'Unable to verify your existing session right now.'}</p>
+                  <button
+                    type="button"
+                    onClick={onRetrySession}
+                    className="inline-flex items-center gap-1.5 font-semibold text-amber-200 underline underline-offset-4 hover:text-amber-100"
+                  >
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    Retry session check
+                  </button>
+                </div>
+              )}
               <p className="text-xs leading-relaxed text-slate-400">
                 Sign in to lock next-over predictions, climb the standings, and join the live fan zone.
               </p>

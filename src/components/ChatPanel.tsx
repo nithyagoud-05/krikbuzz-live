@@ -8,11 +8,16 @@ import { ResilientPhoto } from './ResilientPhoto.tsx';
 interface ChatPanelProps {
   matchId: string;
   token: string | null;
+  isAuthenticated: boolean;
+  authStatus: 'checking' | 'authenticated' | 'unauthenticated' | 'unavailable';
+  authRestoreError: string | null;
   currentUserId: string | null;
   messages: ChatMessage[];
   loading: boolean;
   dbReady: boolean;
   onRequestSignIn: () => void;
+  onRetrySession: () => void;
+  onUnauthorized: () => void;
 }
 
 function initials(name: string): string {
@@ -25,11 +30,16 @@ function initials(name: string): string {
 export function ChatPanel({
   matchId,
   token,
+  isAuthenticated,
+  authStatus,
+  authRestoreError,
   currentUserId,
   messages,
   loading,
   dbReady,
   onRequestSignIn,
+  onRetrySession,
+  onUnauthorized,
 }: ChatPanelProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -49,8 +59,9 @@ export function ChatPanel({
   const sendText = async (raw: string) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
-    if (!token) {
-      onRequestSignIn();
+    if (!isAuthenticated) {
+      if (authStatus === 'unavailable') onRetrySession();
+      else if (authStatus !== 'checking') onRequestSignIn();
       return;
     }
 
@@ -61,7 +72,7 @@ export function ChatPanel({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ text: trimmed }),
       });
@@ -70,6 +81,12 @@ export function ChatPanel({
         held?: boolean;
         retryAfterSec?: number;
       };
+
+      if (res.status === 401) {
+        setText((prev) => (prev.trim() ? prev : trimmed));
+        onUnauthorized();
+        return;
+      }
 
       if (res.status === 422) {
         setText((prev) => (prev.trim() ? prev : trimmed));
@@ -163,16 +180,32 @@ export function ChatPanel({
             </h3>
             <p className="text-xs text-slate-200">Moderated · 5 messages every 10 seconds</p>
           </div>
-          {!token && (
-            <button
-              type="button"
-              onClick={onRequestSignIn}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#080c13] transition hover:bg-[#d6f85c]"
-            >
-              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              Sign in to chat
-            </button>
-          )}
+          {!isAuthenticated &&
+            (authStatus === 'checking' ? (
+              <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-[#080c13]/70 px-3.5 text-xs font-medium text-slate-200">
+                <RotateCcw className="h-3.5 w-3.5 animate-spin text-[#c6f135]" aria-hidden="true" />
+                Checking session...
+              </span>
+            ) : authStatus === 'unavailable' ? (
+              <button
+                type="button"
+                onClick={onRetrySession}
+                title={authRestoreError ?? undefined}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/15 px-3.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-400/25"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Retry session
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#080c13] transition hover:bg-[#d6f85c]"
+              >
+                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                Sign in to chat
+              </button>
+            ))}
         </div>
       </div>
 
@@ -329,13 +362,21 @@ export function ChatPanel({
           aria-describedby={notice ? 'chat-status-notice' : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={token ? 'React to the match...' : 'Sign in to join the stadium chat'}
-          disabled={!token || sending}
+          placeholder={
+            isAuthenticated
+              ? 'React to the match...'
+              : authStatus === 'checking'
+                ? 'Checking your session...'
+                : authStatus === 'unavailable'
+                  ? 'Session check unavailable — retry above'
+                  : 'Sign in to join the stadium chat'
+          }
+          disabled={!isAuthenticated || sending}
           className="min-h-[46px] min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0f1622] px-4 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none disabled:opacity-50"
         />
         <button
           type="submit"
-          disabled={!token || sending || !text.trim()}
+          disabled={!isAuthenticated || sending || !text.trim()}
           aria-label="Send message"
           className="inline-flex min-h-[46px] min-w-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#c6f135] px-5 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.98] disabled:bg-white/[0.08] disabled:text-slate-500"
         >

@@ -10,10 +10,15 @@ import { apiFetch } from '../lib/api.ts';
 interface PredictPanelProps {
   matchId: string;
   token: string | null;
+  isAuthenticated: boolean;
+  authStatus: 'checking' | 'authenticated' | 'unauthenticated' | 'unavailable';
+  authRestoreError: string | null;
   dbReady: boolean;
   lastScoredTick: number;
   currentRunId: string | null;
   onRequestSignIn: () => void;
+  onRetrySession: () => void;
+  onUnauthorized: () => void;
 }
 
 interface OversResponse {
@@ -38,10 +43,15 @@ const BUCKETS: {
 export function PredictPanel({
   matchId,
   token,
+  isAuthenticated,
+  authStatus,
+  authRestoreError,
   dbReady,
   lastScoredTick,
   currentRunId,
   onRequestSignIn,
+  onRetrySession,
+  onUnauthorized,
 }: PredictPanelProps) {
   const [oversState, setOversState] = useState<OversResponse | null>(null);
   const [myPredictions, setMyPredictions] = useState<PredictionSummary[]>([]);
@@ -68,11 +78,16 @@ export function PredictPanel({
         setError(body.error ?? 'Could not load over statuses.');
       }
 
-      if (token) {
+      if (isAuthenticated) {
         const predRes = await apiFetch(
           `/api/matches/${encodeURIComponent(matchId)}/predictions/me`,
-          { headers: { Authorization: `Bearer ${token}` } },
+          token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
         );
+        if (predRes.status === 401) {
+          setMyPredictions([]);
+          onUnauthorized();
+          return;
+        }
         if (predRes.ok) {
           const data = (await predRes.json()) as { predictions: PredictionSummary[] };
           setMyPredictions(data.predictions);
@@ -85,7 +100,7 @@ export function PredictPanel({
     } finally {
       setLoading(false);
     }
-  }, [dbReady, matchId, token]);
+  }, [dbReady, isAuthenticated, matchId, onUnauthorized, token]);
 
   useEffect(() => {
     void fetchData();
@@ -128,8 +143,9 @@ export function PredictPanel({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) {
-      onRequestSignIn();
+    if (!isAuthenticated) {
+      if (authStatus === 'unavailable') onRetrySession();
+      else if (authStatus !== 'checking') onRequestSignIn();
       return;
     }
     setSubmitting(true);
@@ -139,7 +155,7 @@ export function PredictPanel({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           innings: selectedInnings,
@@ -148,6 +164,10 @@ export function PredictPanel({
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) {
         setFeedback({ kind: 'err', text: data.error ?? `Rejected (${res.status})` });
         return;
@@ -330,15 +350,31 @@ export function PredictPanel({
 
         {/* Action Row */}
         <div className="flex flex-wrap items-center gap-4">
-          {!token ? (
-            <button
-              type="button"
-              onClick={onRequestSignIn}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#c6f135] px-7 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.99]"
-            >
-              <LogIn className="h-4 w-4" aria-hidden="true" />
-              Sign in to lock pick
-            </button>
+          {!isAuthenticated ? (
+            authStatus === 'checking' ? (
+              <div className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-6 text-sm font-medium text-slate-300">
+                <RefreshCw className="h-4 w-4 animate-spin text-[#c6f135]" aria-hidden="true" />
+                Checking session...
+              </div>
+            ) : authStatus === 'unavailable' ? (
+              <button
+                type="button"
+                onClick={onRetrySession}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-6 text-sm font-semibold text-amber-100 transition hover:bg-amber-400/20"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Retry session check
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#c6f135] px-7 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.99]"
+              >
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                Sign in to lock pick
+              </button>
+            )
           ) : (
             <button
               type="submit"
@@ -382,25 +418,42 @@ export function PredictPanel({
           <h3 className="font-display text-2xl font-extrabold tracking-wide text-white">
             Your Picks
           </h3>
-          {token && myPredictions.length > 0 && (
+          {isAuthenticated && myPredictions.length > 0 && (
             <span className="font-mono text-xs tabular-nums text-slate-400">
               {myPredictions.length} total
             </span>
           )}
         </div>
-        {!token ? (
-          <div className="py-10 space-y-3">
-            <p className="text-sm text-slate-400">
-              Sign in to track your over picks, exact hits, and live points.
-            </p>
-            <button
-              type="button"
-              onClick={onRequestSignIn}
-              className="text-xs font-semibold text-[#c6f135] underline underline-offset-4 hover:text-[#d8fa68]"
-            >
-              Open account panel
-            </button>
-          </div>
+        {!isAuthenticated ? (
+          authStatus === 'checking' ? (
+            <p className="py-10 text-sm text-slate-400">Checking your saved picks...</p>
+          ) : authStatus === 'unavailable' ? (
+            <div className="space-y-3 py-10">
+              <p className="text-sm text-amber-100">
+                {authRestoreError ?? 'Could not verify your session right now.'}
+              </p>
+              <button
+                type="button"
+                onClick={onRetrySession}
+                className="text-xs font-semibold text-amber-200 underline underline-offset-4 hover:text-amber-100"
+              >
+                Retry session check
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3 py-10">
+              <p className="text-sm text-slate-400">
+                Sign in to track your over picks, exact hits, and live points.
+              </p>
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="text-xs font-semibold text-[#c6f135] underline underline-offset-4 hover:text-[#d8fa68]"
+              >
+                Open account panel
+              </button>
+            </div>
+          )
         ) : myPredictions.length === 0 ? (
           <p className="py-10 text-sm text-slate-400">
             No predictions locked yet. Choose an open over on the left to start scoring.

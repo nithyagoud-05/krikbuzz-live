@@ -11,6 +11,7 @@ export interface UserDoc {
   name: string;
   passwordHash: string;
   role: UserRole;
+  tokenVersion?: number;
   createdAt: string;
 }
 

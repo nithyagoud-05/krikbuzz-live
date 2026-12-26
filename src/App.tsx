@@ -55,6 +55,7 @@ interface SystemStatus {
 }
 
 type WsState = 'connecting' | 'replaying' | 'live' | 'reconnecting' | 'disconnected';
+type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated' | 'unavailable';
 type TabId = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask' | 'leaderboard';
 
 const DEFAULT_MATCH_ID = 'demo';
@@ -259,9 +260,12 @@ export default function App() {
   const [gapWarning, setGapWarning] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Auth held strictly in React memory (never localStorage/sessionStorage).
+  // JWT is never stored in localStorage/sessionStorage; persistence uses an HttpOnly session cookie.
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<PublicUser | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>('checking');
+  const [authRestoreError, setAuthRestoreError] = useState<string | null>(null);
+  const [signOutBusy, setSignOutBusy] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -286,6 +290,7 @@ export default function App() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const contentAnchorRef = useRef<HTMLDivElement | null>(null);
+  const authEpochRef = useRef<number>(0);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -301,6 +306,70 @@ export default function App() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  const restoreSession = useCallback(async () => {
+    const epoch = authEpochRef.current;
+    setAuthStatus('checking');
+    setAuthRestoreError(null);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await apiFetch('/api/auth/me', {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      if (epoch !== authEpochRef.current) return;
+      if (res.status === 401) {
+        setToken(null);
+        setUser(null);
+        setAuthStatus('unauthenticated');
+        setAuthRestoreError(null);
+        return;
+      }
+      if (!res.ok) {
+        setAuthStatus('unavailable');
+        setAuthRestoreError(
+          res.status === 503
+            ? 'Session verification is temporarily unavailable. Please retry shortly.'
+            : `Could not verify your session right now (${res.status}).`,
+        );
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { user?: PublicUser };
+      if (!data.user) {
+        setAuthStatus('unavailable');
+        setAuthRestoreError('Could not verify your session right now.');
+        return;
+      }
+      setUser(data.user);
+      setAuthStatus('authenticated');
+      setAuthRestoreError(null);
+    } catch {
+      if (epoch !== authEpochRef.current) return;
+      setAuthStatus('unavailable');
+      setAuthRestoreError('Unable to reach the server to verify your session.');
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }, []);
+
+  useEffect(() => {
+    void restoreSession();
+  }, [restoreSession]);
+
+  const handleUnauthorized = useCallback(
+    (message = 'Your session expired. Please sign in again.') => {
+      authEpochRef.current += 1;
+      setToken(null);
+      setUser(null);
+      setAuthStatus('unauthenticated');
+      setAuthRestoreError(null);
+      setAuthMsg({ kind: 'err', text: message });
+      setSimMsg(null);
+      showToast(message);
+    },
+    [showToast],
+  );
 
   const mergeBalls = useCallback((incoming: BallDoc[]) => {
     if (incoming.length === 0) return;
@@ -779,8 +848,11 @@ export default function App() {
         setAuthMsg({ kind: 'err', text: data.error ?? `Request failed (${res.status}).` });
         return;
       }
+      authEpochRef.current += 1;
       setToken(data.token);
       setUser(data.user);
+      setAuthStatus('authenticated');
+      setAuthRestoreError(null);
       setPassword('');
       setAuthMsg({ kind: 'ok', text: `Signed in as ${data.user.name}.` });
     } catch {
@@ -789,6 +861,32 @@ export default function App() {
       setAuthBusy(false);
     }
   };
+
+  const handleSignOut = useCallback(async () => {
+    authEpochRef.current += 1;
+    setSignOutBusy(true);
+    const currentToken = token;
+    try {
+      const res = await apiFetch('/api/auth/logout', {
+        method: 'POST',
+        headers: currentToken ? { Authorization: `Bearer ${currentToken}` } : undefined,
+      });
+      const data = (await res.json().catch(() => ({}))) as { revoked?: boolean };
+      if (!res.ok || data.revoked === false) {
+        showToast('Signed out here, but server session revocation could not be confirmed.');
+      }
+    } catch {
+      showToast('Signed out here. Reconnect to ensure your session ends on the server.');
+    } finally {
+      setToken(null);
+      setUser(null);
+      setAuthStatus('unauthenticated');
+      setAuthRestoreError(null);
+      setAuthMsg(null);
+      setSimMsg(null);
+      setSignOutBusy(false);
+    }
+  }, [showToast, token]);
 
   const handleSimulateAction = async (action: 'step' | 'start' | 'pause' | 'next_run') => {
     setSimBusy(true);
@@ -803,6 +901,10 @@ export default function App() {
         body: JSON.stringify({ action }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; match?: MatchSummary };
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (!res.ok) {
         setSimMsg({ kind: 'err', text: `HTTP ${res.status}: ${data.error ?? 'Denied'}` });
         return;
@@ -950,11 +1052,21 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAccountOpen(true)}
-              aria-label={user ? `Open account for ${user.name}` : 'Sign in or create account'}
+              aria-label={
+                user
+                  ? `Open account for ${user.name}`
+                  : authStatus === 'checking'
+                    ? 'Checking session'
+                    : authStatus === 'unavailable'
+                      ? 'Session check unavailable. Open account options.'
+                      : 'Sign in or create account'
+              }
               className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-2 text-xs font-semibold transition sm:px-3 ${
                 user
                   ? 'border-[#c6f135]/35 bg-[#c6f135]/12 text-[#e6fc8f] hover:bg-[#c6f135]/20'
-                  : 'border-white/15 bg-white/[0.05] text-white hover:border-[#c6f135]/50 hover:bg-white/[0.09]'
+                  : authStatus === 'unavailable'
+                    ? 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
+                    : 'border-white/15 bg-white/[0.05] text-white hover:border-[#c6f135]/50 hover:bg-white/[0.09]'
               }`}
             >
               {user ? (
@@ -965,6 +1077,16 @@ export default function App() {
                   <span className="hidden max-w-[96px] truncate sm:inline">
                     {user.name.split(' ')[0]}
                   </span>
+                </>
+              ) : authStatus === 'checking' ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-300" aria-hidden="true" />
+                  <span className="hidden text-slate-300 sm:inline">Account</span>
+                </>
+              ) : authStatus === 'unavailable' ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Retry</span>
                 </>
               ) : (
                 <>
@@ -993,6 +1115,26 @@ export default function App() {
                   ? 'Set MONGODB_URI, JWT_SECRET, ADMIN_EMAIL, and ADMIN_PASSWORD on the server to stream live deliveries.'
                   : sysStatus?.dbError}
               </p>
+            </div>
+          </div>
+        )}
+
+        {/* Discreet retry banner if session restoration fails due to server/network outage */}
+        {authStatus === 'unavailable' && (
+          <div className="border-b border-amber-500/30 bg-amber-500/10">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6 lg:px-10">
+              <div className="flex items-start gap-2.5 text-amber-100">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <span>{authRestoreError ?? 'Unable to verify your session right now.'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void restoreSession()}
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/15 px-3 font-semibold text-amber-100 transition hover:bg-amber-400/25"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                Retry
+              </button>
             </div>
           </div>
         )}
@@ -1615,10 +1757,15 @@ export default function App() {
               <PredictPanel
                 matchId={DEFAULT_MATCH_ID}
                 token={token}
+                isAuthenticated={authStatus === 'authenticated'}
+                authStatus={authStatus}
+                authRestoreError={authRestoreError}
                 dbReady={dbReady}
                 lastScoredTick={lastScoredTick}
                 currentRunId={activeRunId}
                 onRequestSignIn={() => setAccountOpen(true)}
+                onRetrySession={() => void restoreSession()}
+                onUnauthorized={handleUnauthorized}
               />
             )}
 
@@ -1626,11 +1773,16 @@ export default function App() {
               <ChatPanel
                 matchId={DEFAULT_MATCH_ID}
                 token={token}
+                isAuthenticated={authStatus === 'authenticated'}
+                authStatus={authStatus}
+                authRestoreError={authRestoreError}
                 currentUserId={user?.id ?? null}
                 messages={chatMessages}
                 loading={chatLoading}
                 dbReady={dbReady}
                 onRequestSignIn={() => setAccountOpen(true)}
+                onRetrySession={() => void restoreSession()}
+                onUnauthorized={handleUnauthorized}
               />
             )}
 
@@ -1692,6 +1844,9 @@ export default function App() {
         open={accountOpen}
         onClose={() => setAccountOpen(false)}
         user={user}
+        authStatus={authStatus}
+        authRestoreError={authRestoreError}
+        onRetrySession={() => void restoreSession()}
         authMode={authMode}
         setAuthMode={setAuthMode}
         name={name}
@@ -1701,14 +1856,10 @@ export default function App() {
         password={password}
         setPassword={setPassword}
         authBusy={authBusy}
+        signOutBusy={signOutBusy}
         authMsg={authMsg}
         onSubmitAuth={handleAuthSubmit}
-        onSignOut={() => {
-          setToken(null);
-          setUser(null);
-          setAuthMsg(null);
-          setSimMsg(null);
-        }}
+        onSignOut={() => void handleSignOut()}
         simBusy={simBusy}
         simMsg={simMsg}
         onSimulateAction={(action) => void handleSimulateAction(action)}

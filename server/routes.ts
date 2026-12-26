@@ -5,12 +5,18 @@ import { z } from 'zod';
 import {
   checkLoginRateLimit,
   checkSignupRateLimit,
+  clearSessionCookie,
   hashPassword,
+  hasValidCookieCsrfProof,
+  isTokenVersionCurrent,
+  optionalAuth,
   requireAdmin,
   requireAuth,
   resetLoginRateLimit,
+  setSessionCookie,
   signToken,
   toPublicUser,
+  verifyActiveSession,
   verifyDummyPassword,
   verifyPassword,
 } from './auth.ts';
@@ -220,6 +226,7 @@ export function createApiRouter(): express.Router {
         name,
         passwordHash: await hashPassword(password),
         role: 'fan' as const,
+        tokenVersion: 0,
         createdAt: new Date().toISOString(),
       };
 
@@ -234,6 +241,7 @@ export function createApiRouter(): express.Router {
       }
 
       const token = signToken(userDoc);
+      setSessionCookie(res, token);
       res.status(201).json({ token, user: toPublicUser(userDoc) });
     }),
   );
@@ -274,7 +282,31 @@ export function createApiRouter(): express.Router {
 
       resetLoginRateLimit(rateKey);
       const token = signToken(userDoc);
+      setSessionCookie(res, token);
       res.json({ token, user: toPublicUser(userDoc) });
+    }),
+  );
+
+  router.post(
+    '/auth/logout',
+    optionalAuth,
+    asyncHandler(async (req, res) => {
+      if (req.authSource === 'cookie' && !hasValidCookieCsrfProof(req)) {
+        res.status(403).json({ error: 'Cross-site request blocked.' });
+        return;
+      }
+
+      clearSessionCookie(res);
+      let revoked = false;
+      if (req.user && isDbReady()) {
+        const { users } = getCollections();
+        await users.updateOne(
+          { id: req.user.sub },
+          { $inc: { tokenVersion: 1 } },
+        );
+        revoked = true;
+      }
+      res.json({ ok: true, revoked });
     }),
   );
 
@@ -290,8 +322,11 @@ export function createApiRouter(): express.Router {
       }
       const { users } = getCollections();
       const userDoc = await users.findOne({ id: userId });
-      if (!userDoc) {
-        res.status(401).json({ error: 'Account no longer exists.' });
+      if (!userDoc || !isTokenVersionCurrent(req.user!, userDoc)) {
+        if (req.authSource === 'cookie') {
+          clearSessionCookie(res);
+        }
+        res.status(401).json({ error: 'Session expired or revoked. Please sign in again.' });
         return;
       }
       res.json({ user: toPublicUser(userDoc) });
@@ -463,6 +498,7 @@ export function createApiRouter(): express.Router {
     '/matches/:id/predictions',
     requireAuth,
     requireDb,
+    verifyActiveSession,
     asyncHandler(async (req, res) => {
       const matchId = parseSafeId(req.params.id);
       if (!matchId) {
@@ -505,6 +541,7 @@ export function createApiRouter(): express.Router {
     '/matches/:id/predictions/me',
     requireAuth,
     requireDb,
+    verifyActiveSession,
     asyncHandler(async (req, res) => {
       const matchId = parseSafeId(req.params.id);
       if (!matchId) {
@@ -572,6 +609,7 @@ export function createApiRouter(): express.Router {
     '/matches/:id/chat',
     requireAuth,
     requireDb,
+    verifyActiveSession,
     asyncHandler(async (req, res) => {
       const matchId = parseSafeId(req.params.id);
       if (!matchId) {
