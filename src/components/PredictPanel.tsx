@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Lock, RefreshCw, Target } from 'lucide-react';
+import { CheckCircle2, Clock, Lock, LogIn, RefreshCw } from 'lucide-react';
 import type {
   OverStatusItem,
   PredictionBucket,
@@ -13,6 +13,7 @@ interface PredictPanelProps {
   dbReady: boolean;
   lastScoredTick: number;
   currentRunId: string | null;
+  onRequestSignIn: () => void;
 }
 
 interface OversResponse {
@@ -23,10 +24,15 @@ interface OversResponse {
   overs: OverStatusItem[];
 }
 
-const BUCKETS: { value: PredictionBucket; label: string; hint: string }[] = [
-  { value: '0-5', label: '0–5', hint: 'Tight over or wicket' },
-  { value: '6-10', label: '6–10', hint: 'Steady rotation' },
-  { value: '11+', label: '11+', hint: 'Big hitting over' },
+const BUCKETS: {
+  value: PredictionBucket;
+  label: string;
+  title: string;
+  hint: string;
+}[] = [
+  { value: '0-5', label: '0–5', title: 'Tight Over', hint: 'Dot pressure or a key wicket' },
+  { value: '6-10', label: '6–10', title: 'Balanced Over', hint: 'Smart rotation and one boundary' },
+  { value: '11+', label: '11+', title: 'Big Over', hint: 'Power hitting and boundaries' },
 ];
 
 export function PredictPanel({
@@ -35,6 +41,7 @@ export function PredictPanel({
   dbReady,
   lastScoredTick,
   currentRunId,
+  onRequestSignIn,
 }: PredictPanelProps) {
   const [oversState, setOversState] = useState<OversResponse | null>(null);
   const [myPredictions, setMyPredictions] = useState<PredictionSummary[]>([]);
@@ -122,7 +129,7 @@ export function PredictPanel({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) {
-      setFeedback({ kind: 'err', text: 'Sign in or create a fan account to submit predictions.' });
+      onRequestSignIn();
       return;
     }
     setSubmitting(true);
@@ -159,8 +166,8 @@ export function PredictPanel({
 
   if (!dbReady) {
     return (
-      <div className="kb-surface rounded-2xl px-5 py-12 text-center text-sm text-slate-400">
-        Connect MongoDB Atlas to place atomic over predictions and score points.
+      <div className="py-16 text-center text-sm text-slate-400">
+        Predictions open automatically when the live match database is connected.
       </div>
     );
   }
@@ -170,27 +177,27 @@ export function PredictPanel({
   const alreadyPredicted = myRunPredMap.get(`${selectedInnings}:${selectedOver}`);
 
   return (
-    <div className="space-y-5">
-      <section className="kb-surface rounded-2xl p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-wide text-white">
-              <Target className="h-4 w-4 text-[#c6f135]" aria-hidden="true" />
-              Predict Next Over
-            </h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Exact pick <span className="font-semibold text-[#c6f135]">+10 pts</span>
-              <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
-              Adjacent <span className="font-semibold text-amber-300">+3 pts</span>
-              <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
-              Locks before the first delivery (incl. wides &amp; no-balls).
-            </p>
+    <div className="grid gap-12 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
+      {/* Left: Engaging Broadcast Predictor */}
+      <form onSubmit={handleSubmit} className="space-y-8">
+        {/* Scoring Rules Strip + Refresh */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-300">
+            <span>
+              Exact pick <strong className="font-mono text-[#c6f135]">+10 pts</strong>
+            </span>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span>
+              Adjacent <strong className="font-mono text-amber-300">+3 pts</strong>
+            </span>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span className="text-xs text-slate-400">Locks on first ball (incl. extras)</span>
           </div>
           <button
             type="button"
             onClick={() => void fetchData()}
             disabled={loading}
-            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-semibold text-slate-200 transition hover:border-white/30 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh
@@ -198,168 +205,182 @@ export function PredictPanel({
         </div>
 
         {error && (
-          <p role="alert" className="mt-4 text-xs font-medium text-rose-300">
+          <p role="alert" className="text-xs font-medium text-rose-300">
             {error}
           </p>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-5">
-          {/* Innings selector */}
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-slate-400">Innings</span>
-            <div className="inline-flex rounded-lg bg-[#0b1019] p-1 border border-white/[0.06] text-xs">
-              {([1, 2] as const).map((inn) => {
-                const disabled = oversState ? inn < oversState.currentInnings : false;
-                const active = selectedInnings === inn;
-                return (
-                  <button
-                    key={inn}
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={active}
-                    onClick={() => setSelectedInnings(inn)}
-                    className={`min-h-[38px] whitespace-nowrap rounded-md px-4 font-semibold transition ${
-                      active
-                        ? 'bg-white/[0.12] text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    } disabled:opacity-35`}
-                  >
-                    Innings {inn}
-                  </button>
-                );
-              })}
-            </div>
+        {/* Innings underline toggle */}
+        <div className="flex items-center gap-6 border-b border-white/[0.09]">
+          {([1, 2] as const).map((inn) => {
+            const disabled = oversState ? inn < oversState.currentInnings : false;
+            const active = selectedInnings === inn;
+            return (
+              <button
+                key={inn}
+                type="button"
+                disabled={disabled}
+                aria-pressed={active}
+                onClick={() => setSelectedInnings(inn)}
+                className={`relative min-h-[44px] whitespace-nowrap pb-2 font-display text-xl font-bold tracking-wide transition ${
+                  active ? 'text-white' : 'text-slate-500 hover:text-slate-200'
+                } disabled:opacity-35`}
+              >
+                Innings {inn}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#c6f135]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Bold Over Track Selector */}
+        <div>
+          <span className="mb-3 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Choose an over
+          </span>
+          <div className="grid grid-cols-5 gap-2 sm:gap-3">
+            {Array.from({ length: maxOvers }, (_, idx) => idx + 1).map((ov) => {
+              const st = overStatusMap.get(`${selectedInnings}:${ov}`);
+              const pred = myRunPredMap.get(`${selectedInnings}:${ov}`);
+              const isSelected = selectedOver === ov;
+              const locked = st && st.status !== 'open';
+
+              return (
+                <button
+                  key={ov}
+                  type="button"
+                  aria-pressed={isSelected}
+                  aria-label={`Over ${ov}, ${st?.status ?? 'open'}`}
+                  onClick={() => setSelectedOver(ov)}
+                  className={`flex min-h-[78px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 py-2.5 tabular-nums transition ${
+                    isSelected
+                      ? 'border-[#c6f135] bg-[#c6f135]/14 text-white'
+                      : locked
+                        ? 'border-white/[0.06] bg-white/[0.02] text-slate-500 hover:border-white/15'
+                        : 'border-white/10 bg-[#0f1622] text-slate-200 hover:border-white/25'
+                  }`}
+                >
+                  <span className="font-display text-lg font-extrabold leading-none sm:text-2xl">
+                    Ov {ov}
+                  </span>
+                  <span className="flex max-w-full items-center gap-1 text-[10px] font-semibold">
+                    {st?.status === 'scored' ? (
+                      <span className="font-mono text-emerald-300">{st.runs}r</span>
+                    ) : st?.status === 'locked' ? (
+                      <>
+                        <Lock className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
+                        <span className="truncate text-amber-200">Locked</span>
+                      </>
+                    ) : pred ? (
+                      <span className="truncate font-mono text-[#c6f135]">{pred.bucket}</span>
+                    ) : (
+                      <>
+                        <Clock className="h-3 w-3 shrink-0 text-[#c6f135]" aria-hidden="true" />
+                        <span className="truncate text-slate-300">Open</span>
+                      </>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          {/* Over selector grid */}
-          <div>
-            <span className="mb-2.5 block text-xs font-medium text-slate-400">Select over</span>
-            <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
-              {Array.from({ length: maxOvers }, (_, idx) => idx + 1).map((ov) => {
-                const st = overStatusMap.get(`${selectedInnings}:${ov}`);
-                const pred = myRunPredMap.get(`${selectedInnings}:${ov}`);
-                const isSelected = selectedOver === ov;
-                const locked = st && st.status !== 'open';
-
-                return (
-                  <button
-                    key={ov}
-                    type="button"
-                    aria-pressed={isSelected}
-                    aria-label={`Over ${ov}, ${st?.status ?? 'open'}`}
-                    onClick={() => setSelectedOver(ov)}
-                    className={`flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-0.5 py-2 text-xs tabular-nums transition sm:px-1 ${
-                      isSelected
-                        ? 'border-[#c6f135] bg-[#c6f135]/12 text-white'
-                        : locked
-                          ? 'border-white/[0.05] bg-[#0b1019]/60 text-slate-500 hover:border-white/15'
-                          : 'border-white/10 bg-[#0b1019] text-slate-200 hover:border-white/25'
+        {/* Dramatic Run-Bucket Selection Tiles */}
+        <div>
+          <span className="mb-3 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Projected runs in Over {selectedOver}
+          </span>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {BUCKETS.map((b) => {
+              const active = selectedBucket === b.value;
+              return (
+                <button
+                  key={b.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedBucket(b.value)}
+                  className={`flex min-h-[120px] flex-col items-start justify-between rounded-2xl border p-5 text-left transition ${
+                    active
+                      ? 'border-[#c6f135] bg-gradient-to-br from-[#c6f135]/20 via-[#c6f135]/8 to-transparent text-white'
+                      : 'border-white/10 bg-[#0f1622] text-slate-200 hover:border-white/25'
+                  }`}
+                >
+                  <span
+                    className={`text-xs font-semibold uppercase tracking-wider ${
+                      active ? 'text-[#c6f135]' : 'text-slate-400'
                     }`}
                   >
-                    <span className="font-display text-sm font-bold leading-none sm:text-base">
-                      Ov {ov}
-                    </span>
-                    <span className="flex max-w-full items-center gap-0.5 text-[9.5px] font-medium sm:gap-1 sm:text-[10px]">
-                      {st?.status === 'scored' ? (
-                        <span className="font-mono text-emerald-300">{st.runs}r</span>
-                      ) : st?.status === 'locked' ? (
-                        <>
-                          <Lock className="h-2.5 w-2.5 shrink-0 text-amber-300" aria-hidden="true" />
-                          <span className="truncate text-amber-200/80">Locked</span>
-                        </>
-                      ) : pred ? (
-                        <span className="truncate font-mono text-[#c6f135]">{pred.bucket}</span>
-                      ) : (
-                        <>
-                          <Clock className="h-2.5 w-2.5 shrink-0 text-[#c6f135]" aria-hidden="true" />
-                          <span className="truncate text-slate-300">Open</span>
-                        </>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                    {b.title}
+                  </span>
+                  <div className="mt-2 font-display text-5xl font-extrabold leading-none tabular-nums">
+                    {b.label}
+                  </div>
+                  <span className="mt-2 text-xs text-slate-400">{b.hint}</span>
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          {/* Bucket selection cards */}
-          <div>
-            <span className="mb-2.5 block text-xs font-medium text-slate-400">
-              Projected runs in over
-            </span>
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              {BUCKETS.map((b) => {
-                const active = selectedBucket === b.value;
-                return (
-                  <button
-                    key={b.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setSelectedBucket(b.value)}
-                    className={`flex min-h-[76px] flex-col items-start justify-center rounded-xl border px-4 py-3 text-left transition ${
-                      active
-                        ? 'border-[#c6f135] bg-[#c6f135]/12 text-white'
-                        : 'border-white/10 bg-[#0b1019] text-slate-200 hover:border-white/25'
-                    }`}
-                  >
-                    <span className="font-display text-2xl font-extrabold leading-none tabular-nums">
-                      {b.label}
-                      <span className="ml-1 font-sans text-xs font-medium text-slate-400">
-                        runs
-                      </span>
-                    </span>
-                    <span className="mt-1.5 text-xs text-slate-400">{b.hint}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Submit row */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+        {/* Action Row */}
+        <div className="flex flex-wrap items-center gap-4">
+          {!token ? (
+            <button
+              type="button"
+              onClick={onRequestSignIn}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#c6f135] px-7 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.99]"
+            >
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+              Sign in to lock pick
+            </button>
+          ) : (
             <button
               type="submit"
-              disabled={submitting || !token || activeSlotStatus !== 'open' || Boolean(alreadyPredicted)}
-              className="min-h-[46px] rounded-xl bg-[#c6f135] px-6 text-sm font-bold text-[#090d14] transition hover:bg-[#d5f75c] active:scale-[0.99] disabled:bg-white/[0.08] disabled:text-slate-400"
+              disabled={submitting || activeSlotStatus !== 'open' || Boolean(alreadyPredicted)}
+              className="min-h-[48px] rounded-xl bg-[#c6f135] px-7 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.99] disabled:bg-white/[0.08] disabled:text-slate-400"
             >
               {submitting
                 ? 'Locking pick...'
-                : !token
-                  ? 'Sign in to predict'
-                  : alreadyPredicted
-                    ? `Predicted: ${alreadyPredicted.bucket} runs`
-                    : activeSlotStatus === 'scored'
-                      ? 'Over scored'
-                      : activeSlotStatus === 'locked'
-                        ? 'Over locked'
-                        : `Lock ${selectedBucket} · Inn ${selectedInnings} Ov ${selectedOver}`}
+                : alreadyPredicted
+                  ? `Predicted: ${alreadyPredicted.bucket} runs`
+                  : activeSlotStatus === 'scored'
+                    ? 'Over already scored'
+                    : activeSlotStatus === 'locked'
+                      ? 'Over is locked'
+                      : `Lock ${selectedBucket} runs · Inn ${selectedInnings} Ov ${selectedOver}`}
             </button>
-            {alreadyPredicted && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#c6f135]">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                Saved for scoring
-              </span>
-            )}
-          </div>
-        </form>
+          )}
+          {alreadyPredicted && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#c6f135]">
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              Saved for scoring
+            </span>
+          )}
+        </div>
 
         {feedback && (
           <p
             role={feedback.kind === 'err' ? 'alert' : 'status'}
-            className={`mt-4 text-xs font-medium ${
+            className={`text-sm font-medium ${
               feedback.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
             }`}
           >
             {feedback.text}
           </p>
         )}
-      </section>
+      </form>
 
-      {/* Prediction history */}
-      <section className="kb-surface overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
-          <h3 className="font-display text-lg font-bold tracking-wide text-white">
-            Your Predictions
+      {/* Right: Open Hairline Prediction History Ledger */}
+      <aside className="border-t border-white/[0.08] pt-8 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0">
+        <div className="flex items-baseline justify-between border-b border-white/15 pb-3">
+          <h3 className="font-display text-2xl font-extrabold tracking-wide text-white">
+            Your Picks
           </h3>
           {token && myPredictions.length > 0 && (
             <span className="font-mono text-xs tabular-nums text-slate-400">
@@ -368,29 +389,38 @@ export function PredictPanel({
           )}
         </div>
         {!token ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-400">
-            Sign in to track your predictions and points.
-          </p>
+          <div className="py-10 space-y-3">
+            <p className="text-sm text-slate-400">
+              Sign in to track your over picks, exact hits, and live points.
+            </p>
+            <button
+              type="button"
+              onClick={onRequestSignIn}
+              className="text-xs font-semibold text-[#c6f135] underline underline-offset-4 hover:text-[#d8fa68]"
+            >
+              Open account panel
+            </button>
+          </div>
         ) : myPredictions.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-400">
-            No predictions yet. Pick an open over above to play.
+          <p className="py-10 text-sm text-slate-400">
+            No predictions locked yet. Choose an open over on the left to start scoring.
           </p>
         ) : (
-          <ul className="divide-y divide-white/[0.05]">
+          <ul className="divide-y divide-white/[0.07]">
             {myPredictions.map((p) => (
               <li
                 key={`${p.runId}:${p.innings}:${p.over}`}
-                className="flex items-center justify-between gap-3 px-5 py-3.5 text-xs tabular-nums transition hover:bg-white/[0.025]"
+                className="flex items-center justify-between gap-3 py-4 text-xs tabular-nums"
               >
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-white">
+                  <div className="font-display text-xl font-bold text-white">
                     Inn {p.innings}, Over {p.over}
                   </div>
                   <div className="mt-0.5 text-slate-400">
-                    Pick <span className="font-mono text-slate-200">{p.bucket}</span>
+                    Pick <span className="font-mono font-semibold text-slate-100">{p.bucket}</span>
                     {p.actualRuns !== null && p.actualRuns !== undefined && (
                       <>
-                        <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+                        <span aria-hidden="true" className="mx-1.5 text-white/20">·</span>
                         <span>
                           Actual{' '}
                           <span className="font-mono text-white">
@@ -416,7 +446,7 @@ export function PredictPanel({
             ))}
           </ul>
         )}
-      </section>
+      </aside>
     </div>
   );
 }

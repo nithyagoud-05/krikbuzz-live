@@ -5,14 +5,9 @@ import {
   BarChart3,
   Database,
   HelpCircle,
-  LogIn,
-  LogOut,
+  MapPin,
   MessageSquare,
-  Pause,
-  Play,
   RefreshCw,
-  Shield,
-  SkipForward,
   Sparkles,
   Target,
   Trophy,
@@ -32,6 +27,8 @@ import type {
 } from '../shared/cricket.ts';
 import heroBatsmanAction from './assets/images/hero_batsman_action_1798267494388.jpg';
 import stadiumBackdrop from './assets/images/stadium_night_backdrop_1798266720544.jpg';
+import { AccountDrawer } from './components/AccountDrawer.tsx';
+import type { PublicUser } from './components/AccountDrawer.tsx';
 import { AskPanel } from './components/AskPanel.tsx';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { LeaderboardPanel } from './components/LeaderboardPanel.tsx';
@@ -40,14 +37,6 @@ import { RecapCard } from './components/RecapCard.tsx';
 import { PlayerAvatar, ResilientPhoto } from './components/ResilientPhoto.tsx';
 import { ScorecardView } from './components/ScorecardView.tsx';
 import { apiFetch, buildWsUrl } from './lib/api.ts';
-
-interface PublicUser {
-  id: string;
-  email: string;
-  name: string;
-  role: 'fan' | 'admin';
-  createdAt: string;
-}
 
 interface SystemStatus {
   db: 'not_configured' | 'connecting' | 'connected' | 'error';
@@ -71,13 +60,55 @@ type TabId = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask' | 'leaderboard';
 const DEFAULT_MATCH_ID = 'demo';
 const CURSOR_STORAGE_KEY = `krikbuzz:cursor:${DEFAULT_MATCH_ID}`;
 
-const TABS: { id: TabId; label: string; shortLabel: string; icon: typeof Activity }[] = [
-  { id: 'feed', label: 'Feed', shortLabel: 'Feed', icon: Activity },
-  { id: 'scorecard', label: 'Scorecard', shortLabel: 'Score', icon: BarChart3 },
-  { id: 'predict', label: 'Predict', shortLabel: 'Predict', icon: Target },
-  { id: 'chat', label: 'Chat', shortLabel: 'Chat', icon: MessageSquare },
-  { id: 'ask', label: 'Ask', shortLabel: 'Ask', icon: HelpCircle },
-  { id: 'leaderboard', label: 'Leaderboard', shortLabel: 'Leaders', icon: Trophy },
+const TABS: {
+  id: TabId;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  icon: typeof Activity;
+}[] = [
+  {
+    id: 'feed',
+    label: 'Live Feed',
+    shortLabel: 'Feed',
+    subtitle: 'Ball-by-ball broadcast commentary timeline',
+    icon: Activity,
+  },
+  {
+    id: 'scorecard',
+    label: 'Scorecard',
+    shortLabel: 'Score',
+    subtitle: 'Complete batting, bowling, and over breakdown',
+    icon: BarChart3,
+  },
+  {
+    id: 'predict',
+    label: 'Predict',
+    shortLabel: 'Predict',
+    subtitle: 'Call the next over before the first delivery',
+    icon: Target,
+  },
+  {
+    id: 'chat',
+    label: 'Chat',
+    shortLabel: 'Chat',
+    subtitle: 'Live moderated stadium discussion',
+    icon: MessageSquare,
+  },
+  {
+    id: 'ask',
+    label: 'Ask',
+    shortLabel: 'Ask',
+    subtitle: 'Grounded match intelligence from stored deliveries',
+    icon: HelpCircle,
+  },
+  {
+    id: 'leaderboard',
+    label: 'Leaderboard',
+    shortLabel: 'Leaders',
+    subtitle: 'Tournament prediction standings',
+    icon: Trophy,
+  },
 ];
 
 function commentarySourceMeta(source: CommentarySource): { label: string; className: string } {
@@ -87,7 +118,7 @@ function commentarySourceMeta(source: CommentarySource): { label: string; classN
   if (source === 'ai_cached') {
     return { label: 'AI cached', className: 'text-sky-300' };
   }
-  return { label: 'Template', className: 'text-slate-500' };
+  return { label: 'Template', className: 'text-slate-400' };
 }
 
 function readSavedCursor(): { runId: string; seq: number } | null {
@@ -122,54 +153,54 @@ function ballBadge(ball: BallDoc): { label: string; className: string } {
   if (ball.wicket) {
     return {
       label: 'W',
-      className: 'bg-rose-500/20 text-rose-300 border border-rose-500/45',
+      className: 'bg-rose-500 text-white border border-rose-400',
     };
   }
   if (ball.extraType === 'wide') {
     return {
       label: `${ball.extraRuns}Wd`,
-      className: 'bg-amber-500/15 text-amber-300 border border-amber-500/35',
+      className: 'bg-amber-500/20 text-amber-200 border border-amber-400/50',
     };
   }
   if (ball.extraType === 'noball') {
     return {
       label: ball.batRuns > 0 ? `${ball.totalRuns}Nb` : 'Nb',
-      className: 'bg-amber-500/15 text-amber-300 border border-amber-500/35',
+      className: 'bg-amber-500/20 text-amber-200 border border-amber-400/50',
     };
   }
   if (ball.extraType === 'bye') {
     return {
       label: `${ball.extraRuns}B`,
-      className: 'bg-white/[0.06] text-slate-200 border border-white/10',
+      className: 'bg-white/10 text-slate-100 border border-white/15',
     };
   }
   if (ball.extraType === 'legbye') {
     return {
       label: `${ball.extraRuns}Lb`,
-      className: 'bg-white/[0.06] text-slate-200 border border-white/10',
+      className: 'bg-white/10 text-slate-100 border border-white/15',
     };
   }
   if (ball.batRuns === 6) {
     return {
       label: '6',
-      className: 'bg-amber-400/20 text-amber-200 border border-amber-400/50',
+      className: 'bg-amber-400 text-[#080c13] border border-amber-300',
     };
   }
   if (ball.batRuns === 4) {
     return {
       label: '4',
-      className: 'bg-[#c6f135]/18 text-[#d8fa68] border border-[#c6f135]/45',
+      className: 'bg-[#c6f135] text-[#080c13] border border-[#d9f968]',
     };
   }
   if (ball.batRuns === 0) {
     return {
       label: '•',
-      className: 'bg-white/[0.04] text-slate-500 border border-white/[0.08]',
+      className: 'bg-white/[0.05] text-slate-400 border border-white/10',
     };
   }
   return {
     label: String(ball.batRuns),
-    className: 'bg-white/[0.07] text-slate-100 border border-white/10',
+    className: 'bg-white/[0.1] text-white border border-white/15',
   };
 }
 
@@ -210,6 +241,7 @@ function wsStatusLabel(state: WsState): string {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('feed');
+  const [accountOpen, setAccountOpen] = useState(false);
   const [sysStatus, setSysStatus] = useState<SystemStatus | null>(null);
   const [matchMeta, setMatchMeta] = useState<MatchSummary | null>(null);
   const [matchError, setMatchError] = useState<string | null>(null);
@@ -253,6 +285,7 @@ export default function App() {
   const autoRecapCheckedRef = useRef<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const contentAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -595,7 +628,7 @@ export default function App() {
     );
   }, [activeRunBalls, matchMeta]);
 
-  const recentStrip = useMemo(() => activeRunBalls.slice(-6), [activeRunBalls]);
+  const recentStrip = useMemo(() => activeRunBalls.slice(-8), [activeRunBalls]);
   const recentFeed = useMemo(() => [...balls].reverse().slice(0, 40), [balls]);
   const displayFeed = useMemo(() => {
     if (highlightedSeq === null) return recentFeed;
@@ -603,6 +636,49 @@ export default function App() {
     const target = balls.find((b) => b.seq === highlightedSeq);
     return target ? [target, ...recentFeed] : recentFeed;
   }, [balls, highlightedSeq, recentFeed]);
+
+  // Real derived broadcast context for the Match Info strip & Live Feed rail.
+  const currentInn = replayedScorecard.innings[replayedScorecard.currentInnings - 1];
+  const otherInn = replayedScorecard.innings[replayedScorecard.currentInnings === 1 ? 1 : 0];
+  const latestOverSummary =
+    currentInn.overSummaries.length > 0
+      ? currentInn.overSummaries[currentInn.overSummaries.length - 1]
+      : null;
+
+  const topBatter = useMemo(() => {
+    if (currentInn.batters.length === 0) return null;
+    return [...currentInn.batters].sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0];
+  }, [currentInn.batters]);
+
+  const topBowler = useMemo(() => {
+    if (currentInn.bowlers.length === 0) return null;
+    return [...currentInn.bowlers].sort(
+      (a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded,
+    )[0];
+  }, [currentInn.bowlers]);
+
+  const boundaryCount = useMemo(() => {
+    let fours = 0;
+    let sixes = 0;
+    for (const b of currentInn.batters) {
+      fours += b.fours;
+      sixes += b.sixes;
+    }
+    return { fours, sixes };
+  }, [currentInn.batters]);
+
+  const strikerStats = useMemo(
+    () => currentInn.batters.find((b) => b.name === currentInn.currentStriker) ?? null,
+    [currentInn.batters, currentInn.currentStriker],
+  );
+  const nonStrikerStats = useMemo(
+    () => currentInn.batters.find((b) => b.name === currentInn.currentNonStriker) ?? null,
+    [currentInn.batters, currentInn.currentNonStriker],
+  );
+  const bowlerStats = useMemo(
+    () => currentInn.bowlers.find((b) => b.name === currentInn.currentBowler) ?? null,
+    [currentInn.bowlers, currentInn.currentBowler],
+  );
 
   // Load persisted commentary for the active run once available.
   useEffect(() => {
@@ -632,6 +708,15 @@ export default function App() {
     const latest = balls[balls.length - 1];
     writeSavedCursor(activeRunId, latest.seq);
   }, [activeRunId, balls]);
+
+  const selectTab = useCallback((tab: TabId, shouldScroll = false) => {
+    setActiveTab(tab);
+    if (shouldScroll) {
+      setTimeout(() => {
+        contentAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
+  }, []);
 
   const handleJumpToSeq = useCallback(
     (seq: number) => {
@@ -739,8 +824,6 @@ export default function App() {
   const dbReady = sysStatus?.db === 'connected';
   const dbNeedsConfig = sysStatus?.db === 'not_configured';
   const dbErrored = sysStatus?.db === 'error';
-  const currentInn = replayedScorecard.innings[replayedScorecard.currentInnings - 1];
-  const otherInn = replayedScorecard.innings[replayedScorecard.currentInnings === 1 ? 1 : 0];
 
   const maxLegalBalls = Math.max(1, replayedScorecard.maxOvers * 6);
   const progressPct =
@@ -755,20 +838,22 @@ export default function App() {
         ? 'Innings Break'
         : 'Live';
 
+  const activeTabMeta = TABS.find((t) => t.id === activeTab) ?? TABS[0];
   const scoreAnimKey = `${activeRunId ?? 'none'}:${currentInn.runs}:${currentInn.wickets}:${currentInn.legalBalls}`;
 
   return (
-    <div className="min-h-screen text-[#f4f7fb]">
+    <div className="min-h-screen bg-[#080c13] text-[#f4f7fb]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[#c6f135] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-[#090d14]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[#c6f135] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-[#080c13]"
       >
-        Skip to match centre
+        Skip to live match
       </a>
 
-      {/* Compact Sticky Broadcast Header */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090d14]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
+      {/* ZONE 1: Slim 3-Zone Broadcast Navigation Header */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#080c13]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-3 sm:px-6 lg:px-10">
+          {/* Left: Brand Identity */}
           <a
             href="#main-content"
             className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-2.5"
@@ -784,7 +869,7 @@ export default function App() {
               <rect width="24" height="24" rx="6" fill="#c6f135" />
               <path
                 d="M13.5 4.5L6.5 13H11.5L10.5 19.5L17.5 11H12.5L13.5 4.5Z"
-                fill="#090d14"
+                fill="#080c13"
               />
             </svg>
             <span className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
@@ -792,359 +877,13 @@ export default function App() {
             </span>
           </a>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-4">
-            <span
-              role="status"
-              aria-live="polite"
-              aria-label={`WebSocket status: ${wsState}`}
-              className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium sm:gap-1.5 sm:text-xs ${
-                wsState === 'live'
-                  ? 'text-emerald-300'
-                  : wsState === 'disconnected'
-                    ? 'text-rose-300'
-                    : 'text-amber-300'
-              }`}
-            >
-              {wsState === 'live' ? (
-                <>
-                  <span
-                    className="h-2 w-2 rounded-full bg-emerald-400 animate-live-beacon"
-                    aria-hidden="true"
-                  />
-                  <Wifi className="hidden h-3.5 w-3.5 sm:inline" aria-hidden="true" />
-                </>
-              ) : (
-                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{wsStatusLabel(wsState)}</span>
-            </span>
-
-            <a
-              href="#account-section"
-              aria-label={user ? `Account (${user.name})` : 'Account'}
-              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] sm:px-3 lg:hidden"
-            >
-              <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">{user ? user.name.split(' ')[0] : 'Account'}</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={handleForceReconnect}
-              aria-label="Reconnect live feed"
-              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs font-medium text-slate-200 transition hover:border-[#c6f135]/40 hover:text-white sm:px-3"
-            >
-              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Reconnect</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Broadcast Layout */}
-      <main
-        id="main-content"
-        className="mx-auto grid max-w-7xl gap-6 px-4 pb-28 pt-5 sm:px-6 sm:pb-10 lg:grid-cols-[minmax(0,1fr)_336px] lg:pt-6"
-      >
-        <div className="min-w-0 space-y-5">
-          {(dbNeedsConfig || dbErrored) && (
-            <section className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 sm:p-5">
-              <div className="flex items-start gap-3">
-                <Database className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
-                <div className="space-y-2 text-xs sm:text-sm">
-                  <h2 className="font-semibold text-amber-100">
-                    {dbNeedsConfig
-                      ? 'MongoDB Atlas connection required'
-                      : 'Unable to reach MongoDB Atlas'}
-                  </h2>
-                  <p className="text-amber-100/80">
-                    {dbNeedsConfig
-                      ? 'Configure these server secrets to enable live ball streaming, predictions, leaderboard, and moderated chat:'
-                      : sysStatus?.dbError}
-                  </p>
-                  <p className="font-mono text-[11px] text-amber-200/90">
-                    MONGODB_URI · JWT_SECRET · ADMIN_EMAIL · ADMIN_PASSWORD
-                  </p>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {gapWarning && (
-            <div
-              role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
-              <span>{gapWarning}</span>
-            </div>
-          )}
-
-          {toast && (
-            <div
-              role="status"
-              className="animate-ball-arrive flex items-center justify-between gap-3 rounded-xl border border-[#c6f135]/35 bg-[#c6f135]/10 px-4 py-3 text-xs font-medium text-[#e9fd96]"
-            >
-              <span>{toast}</span>
-            </div>
-          )}
-
-          {/* HERO LIVE SCOREBOARD */}
-          <section
-            aria-label="Live match scoreboard"
-            className="kb-hero-surface relative overflow-hidden rounded-2xl"
-          >
-            {/* Dramatic cricket batsman action photograph with local stadium fallback */}
-            <ResilientPhoto
-              src={heroBatsmanAction}
-              fallbackSrc={stadiumBackdrop}
-              alt="Cricket batsman playing a lofted drive under night stadium floodlights"
-              loading="eager"
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[74%_28%] opacity-[0.68] select-none sm:object-[78%_26%] sm:opacity-[0.76]"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090d14]/95 via-[#0b1019]/80 to-[#090d14]/40"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090d14]/95 via-transparent to-[#090d14]/55"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#c6f135]/55 to-transparent"
-            />
-
-            <div className="relative p-5 sm:p-6">
-              {/* Top fixture line */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-300">
-                  <span className="truncate font-semibold text-white">
-                    {matchMeta?.title ?? 'Mumbai Mariners vs Bengaluru Blasters'}
-                  </span>
-                  {matchMeta?.venue && (
-                    <>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                      <span className="hidden text-slate-400 sm:inline">{matchMeta.venue}</span>
-                    </>
-                  )}
-                  <span aria-hidden="true" className="text-slate-600">·</span>
-                  <span className="text-slate-400">
-                    Innings {replayedScorecard.currentInnings} of 2
-                  </span>
-                </div>
-
-                <span
-                  className={`inline-flex items-center gap-1.5 font-display text-sm font-bold tracking-wider uppercase ${
-                    replayedScorecard.status === 'live'
-                      ? 'text-rose-400'
-                      : replayedScorecard.status === 'innings_break'
-                        ? 'text-amber-300'
-                        : 'text-[#c6f135]'
-                  }`}
-                >
-                  {replayedScorecard.status === 'live' && (
-                    <span
-                      className="h-2 w-2 rounded-full bg-rose-500 animate-live-beacon"
-                      aria-hidden="true"
-                    />
-                  )}
-                  {matchStatusText}
-                </span>
-              </div>
-
-              {/* Center Score + Right Over Sequence */}
-              <div className="mt-5 grid gap-6 md:grid-cols-[1fr_auto] md:items-end">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-200 sm:text-base">
-                    {currentInn.battingTeam}
-                  </p>
-
-                  <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
-                    <div
-                      key={scoreAnimKey}
-                      className="animate-score-tick font-display text-6xl font-extrabold leading-none tracking-tight text-white sm:text-7xl"
-                    >
-                      {currentInn.runs}
-                      <span className="mx-0.5 text-slate-500">/</span>
-                      <span className="text-slate-200">{currentInn.wickets}</span>
-                    </div>
-                    <span className="font-mono text-base font-medium text-slate-300 sm:text-lg">
-                      {currentInn.overs}
-                      <span className="text-slate-500"> / {replayedScorecard.maxOvers}.0 ov</span>
-                    </span>
-                  </div>
-
-                  {/* Run rates & comparison baseline */}
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 sm:text-sm">
-                    <span>
-                      <span className="text-slate-400">CRR </span>
-                      <strong className="font-mono font-semibold text-[#c6f135] tabular-nums">
-                        {currentInn.runRate.toFixed(2)}
-                      </strong>
-                    </span>
-                    {replayedScorecard.target !== null && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-700">·</span>
-                        <span>
-                          <span className="text-slate-400">Target </span>
-                          <strong className="font-mono font-semibold text-white tabular-nums">
-                            {replayedScorecard.target}
-                          </strong>
-                        </span>
-                      </>
-                    )}
-                    {replayedScorecard.requiredRunRate !== null &&
-                      replayedScorecard.status !== 'completed' && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-700">·</span>
-                          <span>
-                            <span className="text-slate-400">RRR </span>
-                            <strong className="font-mono font-semibold text-amber-300 tabular-nums">
-                              {replayedScorecard.requiredRunRate.toFixed(2)}
-                            </strong>
-                          </span>
-                        </>
-                      )}
-                    {replayedScorecard.currentInnings === 2 && otherInn.legalBalls > 0 && (
-                      <>
-                        <span aria-hidden="true" className="hidden text-slate-700 sm:inline">·</span>
-                        <span className="hidden text-xs text-slate-400 sm:inline tabular-nums">
-                          {otherInn.battingTeam}: {otherInn.runs}/{otherInn.wickets} ({otherInn.overs})
-                        </span>
-                      </>
-                    )}
-                  </div>
-
-                  {replayedScorecard.result && (
-                    <p className="mt-2.5 text-sm font-semibold text-[#c6f135]">
-                      {replayedScorecard.result}
-                    </p>
-                  )}
-                </div>
-
-                {/* Recent 6 balls + Catch Me Up action */}
-                <div className="flex flex-col items-start gap-3 md:items-end">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {recentStrip.length === 0 ? (
-                      <span className="text-xs text-slate-500">Waiting for first delivery</span>
-                    ) : (
-                      recentStrip.map((b, idx) => {
-                        const badge = ballBadge(b);
-                        const isLatest = idx === recentStrip.length - 1;
-                        return (
-                          <span
-                            key={b.seq}
-                            title={`Ball #${b.seq}`}
-                            className={`flex h-9 min-w-[36px] items-center justify-center rounded-lg px-1.5 font-mono text-xs font-semibold tabular-nums transition ${badge.className} ${
-                              isLatest ? 'ring-1 ring-[#c6f135]/50' : ''
-                            }`}
-                          >
-                            {badge.label}
-                          </span>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 md:justify-end">
-                    <span className="font-mono text-[11px] tabular-nums text-slate-400">
-                      Ball #{lastSeqRef.current}
-                    </span>
-                    {dbReady && (
-                      <button
-                        type="button"
-                        onClick={handleOpenCatchMeUp}
-                        disabled={recapLoading}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#090d14] transition hover:bg-[#d5f75c] active:scale-[0.98] disabled:opacity-50"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                        {recapLoading ? 'Summarizing...' : 'Catch Me Up'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Hairline progress meter */}
-              <div className="mt-5">
-                <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
-                  <span>
-                    {replayedScorecard.target !== null
-                      ? `Chase progress (${Math.max(0, replayedScorecard.target - currentInn.runs)} needed)`
-                      : `Innings progress (${currentInn.legalBalls}/${maxLegalBalls} legal balls)`}
-                  </span>
-                  <span className="font-mono text-slate-300">{progressPct}%</span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                  <div
-                    className="h-full rounded-full bg-[#c6f135] transition-transform duration-300 origin-left"
-                    style={{ transform: `scaleX(${Math.max(0.01, progressPct / 100)})` }}
-                  />
-                </div>
-              </div>
-
-              {/* Active Crease Players */}
-              {currentInn.currentStriker && (
-                <div className="mt-5 grid grid-cols-1 gap-3 border-t border-white/[0.1] pt-4 text-xs sm:grid-cols-3">
-                  <div className="flex items-center justify-between gap-2.5 sm:justify-start">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <PlayerAvatar name={currentInn.currentStriker} accent="lime" size="md" />
-                      <div className="min-w-0">
-                        <span className="block text-[11px] text-slate-400">Striker</span>
-                        <div className="truncate font-semibold text-white sm:text-sm">
-                          {currentInn.currentStriker}
-                          <span className="ml-1 text-[#c6f135]">*</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2.5 sm:justify-start">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <PlayerAvatar name={currentInn.currentNonStriker ?? 'N'} size="md" />
-                      <div className="min-w-0">
-                        <span className="block text-[11px] text-slate-400">Non-striker</span>
-                        <div className="truncate font-medium text-slate-200 sm:text-sm">
-                          {currentInn.currentNonStriker}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2.5 sm:justify-start">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <PlayerAvatar name={currentInn.currentBowler ?? 'B'} accent="amber" size="md" />
-                      <div className="min-w-0">
-                        <span className="block text-[11px] text-slate-400">Bowler</span>
-                        <div className="truncate font-medium text-slate-200 sm:text-sm">
-                          {currentInn.currentBowler}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
-
-          <RecapCard
-            recap={recap}
-            loading={recapLoading}
-            error={recapError}
-            onDismiss={() => {
-              setRecap(null);
-              setRecapError(null);
-            }}
-            onJumpToSeq={handleJumpToSeq}
-          />
-
-          {/* Desktop & Tablet Underline Navigation Bar */}
-          <div
+          {/* Center: Main Section Navigation (desktop/tablet) */}
+          <nav
             role="tablist"
-            aria-label="Match centre sections"
-            className="hidden sm:flex items-center gap-1 overflow-x-auto border-b border-white/[0.08]"
+            aria-label="Broadcast sections"
+            className="hidden h-full items-center gap-1 md:flex lg:gap-2"
           >
             {TABS.map((tab, idx) => {
-              const Icon = tab.icon;
               const selected = activeTab === tab.id;
               return (
                 <button
@@ -1159,17 +898,11 @@ export default function App() {
                   aria-controls={`panel-${tab.id}`}
                   tabIndex={selected ? 0 : -1}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap px-4 text-sm font-medium transition ${
-                    selected
-                      ? 'text-white'
-                      : 'text-slate-400 hover:text-slate-200'
+                  onClick={() => selectTab(tab.id, false)}
+                  className={`relative inline-flex h-full shrink-0 items-center whitespace-nowrap px-3 text-sm font-medium transition lg:px-4 ${
+                    selected ? 'text-white' : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
-                  <Icon
-                    className={`h-4 w-4 ${selected ? 'text-[#c6f135]' : 'text-slate-500'}`}
-                    aria-hidden="true"
-                  />
                   <span>{tab.label}</span>
                   {selected && (
                     <span
@@ -1180,115 +913,693 @@ export default function App() {
                 </button>
               );
             })}
-          </div>
+          </nav>
 
-          {/* Tab Panels */}
-          <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
-            {activeTab === 'feed' && (
-              <section className="kb-surface overflow-hidden rounded-2xl">
-                <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
-                  <h2 className="font-display text-lg font-bold tracking-wide text-white">
-                    Live Ball Feed
-                  </h2>
-                  <span className="font-mono text-xs tabular-nums text-slate-400">
-                    {displayFeed.length} recent balls
+          {/* Right: Unobtrusive Connection + Compact Account Control */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={handleForceReconnect}
+              aria-label={`Live connection: ${wsStatusLabel(wsState)}. Click to reconnect.`}
+              title={`${wsStatusLabel(wsState)} — click to reconnect`}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition hover:bg-white/[0.06] ${
+                wsState === 'live'
+                  ? 'text-emerald-300'
+                  : wsState === 'disconnected'
+                    ? 'text-rose-300'
+                    : 'text-amber-300'
+              }`}
+            >
+              {wsState === 'live' ? (
+                <>
+                  <span
+                    className="h-2 w-2 rounded-full bg-emerald-400 animate-live-beacon"
+                    aria-hidden="true"
+                  />
+                  <Wifi className="hidden h-3.5 w-3.5 lg:inline" aria-hidden="true" />
+                </>
+              ) : (
+                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span className="text-[11px] sm:text-xs">{wsStatusLabel(wsState)}</span>
+              {wsState !== 'live' && (
+                <RefreshCw className="hidden h-3 w-3 opacity-80 sm:inline" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              aria-label={user ? `Open account for ${user.name}` : 'Sign in or create account'}
+              className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-2 text-xs font-semibold transition sm:px-3 ${
+                user
+                  ? 'border-[#c6f135]/35 bg-[#c6f135]/12 text-[#e6fc8f] hover:bg-[#c6f135]/20'
+                  : 'border-white/15 bg-white/[0.05] text-white hover:border-[#c6f135]/50 hover:bg-white/[0.09]'
+              }`}
+            >
+              {user ? (
+                <>
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#c6f135] font-display text-[10px] font-bold text-[#080c13]">
+                    {getInitials(user.name)}
                   </span>
-                </div>
-                {matchError && (
-                  <div
-                    role="alert"
-                    className="border-b border-white/[0.08] bg-rose-500/10 px-5 py-3 text-xs text-rose-200"
-                  >
-                    {matchError}
-                  </div>
+                  <span className="hidden max-w-[96px] truncate sm:inline">
+                    {user.name.split(' ')[0]}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Sign in</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" className="pb-24 md:pb-14">
+        {/* Discreet setup alert only if database is unconfigured or failing */}
+        {(dbNeedsConfig || dbErrored) && (
+          <div className="border-b border-amber-500/30 bg-amber-500/10">
+            <div className="mx-auto flex max-w-[1440px] items-start gap-3 px-4 py-3 text-xs sm:px-6 lg:px-10">
+              <Database className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+              <p className="text-amber-100">
+                <strong className="font-semibold">
+                  {dbNeedsConfig
+                    ? 'Database setup required:'
+                    : 'Unable to reach match database:'}
+                </strong>{' '}
+                {dbNeedsConfig
+                  ? 'Set MONGODB_URI, JWT_SECRET, ADMIN_EMAIL, and ADMIN_PASSWORD on the server to stream live deliveries.'
+                  : sysStatus?.dbError}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ZONE 2: Full-Width Cinematic Match Stage */}
+        <section
+          aria-label="Live match broadcast stage"
+          className="relative w-full overflow-hidden border-b border-white/[0.08] bg-[#080c13]"
+        >
+          {/* Full-bleed cricket batsman action photograph — genuinely visible */}
+          <ResilientPhoto
+            src={heroBatsmanAction}
+            fallbackSrc={stadiumBackdrop}
+            alt="Cricket batsman following through on a lofted drive beneath night stadium floodlights"
+            loading="eager"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[76%_24%] opacity-[0.82] select-none sm:object-[80%_26%] lg:opacity-[0.94]"
+          />
+
+          {/* Layered directional scrims: deep obsidian on left for score legibility, open drama on right */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080c13]/96 via-[#080c13]/72 to-[#080c13]/22"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080c13] via-transparent to-[#080c13]/65"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#c6f135]/40 to-transparent"
+          />
+
+          <div className="relative mx-auto flex min-h-[410px] max-w-[1440px] flex-col justify-between px-4 pb-6 pt-5 sm:min-h-[465px] sm:px-6 sm:pb-8 sm:pt-7 lg:min-h-[520px] lg:px-10">
+            {/* Stage Top Line: Fixture Identity + LIVE Broadcast Marker */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs sm:text-sm">
+                <span className="truncate font-semibold tracking-wide text-white">
+                  {matchMeta?.title ?? 'Mumbai Mariners vs Bengaluru Blasters'}
+                </span>
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span className="text-slate-300">
+                  Innings {replayedScorecard.currentInnings} of 2
+                </span>
+              </div>
+
+              <div
+                className={`inline-flex items-center gap-2 font-display text-sm font-bold tracking-[0.14em] uppercase sm:text-base ${
+                  replayedScorecard.status === 'live'
+                    ? 'text-rose-400'
+                    : replayedScorecard.status === 'innings_break'
+                      ? 'text-amber-300'
+                      : 'text-[#c6f135]'
+                }`}
+              >
+                {replayedScorecard.status === 'live' && (
+                  <span
+                    className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-live-beacon"
+                    aria-hidden="true"
+                  />
                 )}
-                {displayFeed.length === 0 ? (
-                  <div className="px-5 py-12 text-center">
-                    {dbReady ? (
-                      <div className="mx-auto max-w-sm space-y-3">
-                        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.05] text-[#c6f135]">
-                          <Activity className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <p className="text-sm font-medium text-slate-200">
-                          Waiting for the next delivery
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Deliveries stream automatically as soon as they are recorded.
-                        </p>
-                        <div className="space-y-2 pt-2">
-                          <div className="h-3 w-3/4 mx-auto rounded bg-white/[0.06] animate-skeleton" />
-                          <div className="h-3 w-1/2 mx-auto rounded bg-white/[0.04] animate-skeleton" />
-                        </div>
+                <span>{matchStatusText}</span>
+              </div>
+            </div>
+
+            {/* Stage Center Focal Point: Massive Asymmetric Scoreboard Typography */}
+            <div className="my-8 max-w-2xl sm:my-10">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                <p className="text-lg font-bold tracking-wide text-white sm:text-2xl">
+                  {currentInn.battingTeam}
+                </p>
+                <span className="text-xs font-medium text-slate-300 sm:text-sm">
+                  vs {currentInn.bowlingTeam}
+                </span>
+              </div>
+
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums">
+                <h1
+                  key={scoreAnimKey}
+                  className="animate-score-tick font-display text-[5rem] font-extrabold leading-[0.88] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] sm:text-[6.75rem] lg:text-[8.25rem]"
+                >
+                  {currentInn.runs}
+                  <span className="mx-0.5 font-bold text-white/40">/</span>
+                  <span className="text-slate-100">{currentInn.wickets}</span>
+                </h1>
+
+                <div className="pb-1 font-mono text-lg font-medium text-slate-200 sm:text-2xl">
+                  <span>{currentInn.overs}</span>
+                  <span className="text-slate-400"> / {replayedScorecard.maxOvers}.0 ov</span>
+                </div>
+              </div>
+
+              {/* Rate & Chase Context — unboxed editorial baseline */}
+              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-slate-200 sm:text-base">
+                <span>
+                  <span className="text-slate-400">CRR </span>
+                  <strong className="font-mono font-semibold text-[#c6f135] tabular-nums">
+                    {currentInn.runRate.toFixed(2)}
+                  </strong>
+                </span>
+                {replayedScorecard.target !== null && (
+                  <>
+                    <span aria-hidden="true" className="text-white/25">·</span>
+                    <span>
+                      <span className="text-slate-400">Target </span>
+                      <strong className="font-mono font-semibold text-white tabular-nums">
+                        {replayedScorecard.target}
+                      </strong>
+                    </span>
+                  </>
+                )}
+                {replayedScorecard.requiredRunRate !== null &&
+                  replayedScorecard.status !== 'completed' && (
+                    <>
+                      <span aria-hidden="true" className="text-white/25">·</span>
+                      <span>
+                        <span className="text-slate-400">RRR </span>
+                        <strong className="font-mono font-semibold text-amber-300 tabular-nums">
+                          {replayedScorecard.requiredRunRate.toFixed(2)}
+                        </strong>
+                      </span>
+                    </>
+                  )}
+                {replayedScorecard.runsNeeded !== null &&
+                  replayedScorecard.ballsRemaining !== null &&
+                  replayedScorecard.status !== 'completed' && (
+                    <>
+                      <span aria-hidden="true" className="text-white/25">·</span>
+                      <span className="tabular-nums text-white">
+                        Need <strong>{replayedScorecard.runsNeeded}</strong> off{' '}
+                        <strong>{replayedScorecard.ballsRemaining}</strong>
+                      </span>
+                    </>
+                  )}
+                {replayedScorecard.currentInnings === 2 && otherInn.legalBalls > 0 && (
+                  <>
+                    <span aria-hidden="true" className="hidden text-white/25 sm:inline">·</span>
+                    <span className="hidden text-sm text-slate-300 sm:inline tabular-nums">
+                      {otherInn.battingTeam}: {otherInn.runs}/{otherInn.wickets} ({otherInn.overs})
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {replayedScorecard.result && (
+                <p className="mt-3 font-display text-xl font-bold tracking-wide text-[#c6f135] sm:text-2xl">
+                  {replayedScorecard.result}
+                </p>
+              )}
+            </div>
+
+            {/* Stage Bottom Anchored Broadcast Bar: Crease Trio + Delivery Ticker */}
+            <div className="flex flex-col gap-5 border-t border-white/15 pt-4 lg:flex-row lg:items-end lg:justify-between">
+              {/* Active Crease Players — clean unboxed broadcast layout */}
+              {currentInn.currentStriker ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-6">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <PlayerAvatar name={currentInn.currentStriker} accent="lime" size="md" />
+                    <div className="min-w-0">
+                      <span className="block text-[11px] text-slate-400">Striker</span>
+                      <div className="flex items-baseline gap-2 truncate">
+                        <span className="truncate text-sm font-semibold text-white">
+                          {currentInn.currentStriker}
+                          <span className="ml-0.5 text-[#c6f135]">*</span>
+                        </span>
+                        {strikerStats && (
+                          <span className="shrink-0 font-mono text-xs text-slate-300 tabular-nums">
+                            {strikerStats.runs}({strikerStats.balls})
+                          </span>
+                        )}
                       </div>
-                    ) : (
-                      <p className="text-sm text-slate-400">
-                        Connect MongoDB Atlas to start receiving live deliveries.
-                      </p>
-                    )}
+                    </div>
                   </div>
-                ) : (
-                  <ul className="divide-y divide-white/[0.06]">
-                    {displayFeed.map((ball, idx) => {
-                      const badge = ballBadge(ball);
-                      const commentary = commentaryByKey[`${ball.runId}:${ball.seq}`];
-                      const commMeta = commentary ? commentarySourceMeta(commentary.source) : null;
-                      const isHighlighted = highlightedSeq === ball.seq;
+
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <PlayerAvatar name={currentInn.currentNonStriker ?? 'N'} size="md" />
+                    <div className="min-w-0">
+                      <span className="block text-[11px] text-slate-400">Non-striker</span>
+                      <div className="flex items-baseline gap-2 truncate">
+                        <span className="truncate text-sm font-medium text-slate-200">
+                          {currentInn.currentNonStriker}
+                        </span>
+                        {nonStrikerStats && (
+                          <span className="shrink-0 font-mono text-xs text-slate-400 tabular-nums">
+                            {nonStrikerStats.runs}({nonStrikerStats.balls})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <PlayerAvatar name={currentInn.currentBowler ?? 'B'} accent="amber" size="md" />
+                    <div className="min-w-0">
+                      <span className="block text-[11px] text-slate-400">Bowler</span>
+                      <div className="flex items-baseline gap-2 truncate">
+                        <span className="truncate text-sm font-medium text-slate-200">
+                          {currentInn.currentBowler}
+                        </span>
+                        {bowlerStats && (
+                          <span className="shrink-0 font-mono text-xs text-amber-300 tabular-nums">
+                            {bowlerStats.wickets}/{bowlerStats.runsConceded}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-slate-300">Waiting for opening players at the crease.</p>
+              )}
+
+              {/* Recent-Ball Broadcast Delivery Ticker + Catch Me Up CTA */}
+              <div className="flex flex-wrap items-center gap-3 lg:justify-end">
+                <div
+                  aria-label="Recent deliveries"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {recentStrip.length === 0 ? (
+                    <span className="text-xs text-slate-400">Awaiting first delivery</span>
+                  ) : (
+                    recentStrip.map((b, idx) => {
+                      const badge = ballBadge(b);
+                      const isLatest = idx === recentStrip.length - 1;
                       return (
-                        <li
-                          key={`${ball.matchId}:${ball.runId}:${ball.seq}`}
-                          ref={(node) => {
-                            if (node) ballRowRefs.current.set(ball.seq, node);
-                            else ballRowRefs.current.delete(ball.seq);
-                          }}
-                          className={`flex items-start gap-3.5 px-4 py-3.5 transition sm:px-5 ${
-                            idx === 0 ? 'animate-ball-arrive' : ''
-                          } ${
-                            isHighlighted
-                              ? 'bg-[#c6f135]/10 ring-1 ring-inset ring-[#c6f135]/45'
-                              : 'hover:bg-white/[0.025]'
+                        <button
+                          key={b.seq}
+                          type="button"
+                          onClick={() => handleJumpToSeq(b.seq)}
+                          title={`Jump to ball #${b.seq}`}
+                          className={`flex h-9 min-w-[36px] items-center justify-center rounded-md px-1.5 font-mono text-xs font-bold tabular-nums transition hover:-translate-y-0.5 ${badge.className} ${
+                            isLatest ? 'ring-2 ring-white/70 ring-offset-1 ring-offset-[#080c13]' : ''
                           }`}
                         >
-                          <span
-                            className={`mt-0.5 flex h-10 w-11 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold tabular-nums ${badge.className}`}
-                          >
-                            {badge.label}
-                          </span>
+                          {badge.label}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
 
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-start justify-between gap-3">
-                              <p className="min-w-0 font-semibold text-white text-sm leading-snug">
-                                {describeBall(ball)}
-                              </p>
-                              <span className="shrink-0 font-mono text-xs tabular-nums text-slate-400">
+                {dbReady && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCatchMeUp}
+                    disabled={recapLoading}
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#c6f135] px-3.5 text-xs font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.98] disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    {recapLoading ? 'Summarizing...' : 'Catch Me Up'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Razor-thin full-width innings / chase progress bar */}
+          <div className="relative h-1 w-full bg-white/[0.08]">
+            <div
+              className="h-full origin-left bg-[#c6f135] transition-transform duration-300"
+              style={{ transform: `scaleX(${Math.max(0.01, progressPct / 100)})` }}
+            />
+          </div>
+        </section>
+
+        {/* ZONE 3: Compact Fan-Facing Match Information Strip (NO developer diagnostics) */}
+        <div className="border-b border-white/[0.07] bg-[#0b111b]">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 text-xs text-slate-300 sm:px-6 lg:px-10">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              {matchMeta?.venue && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-[#c6f135]" aria-hidden="true" />
+                  <span className="font-medium text-white">{matchMeta.venue}</span>
+                </span>
+              )}
+              <span className="tabular-nums">
+                <span className="text-slate-500">Status </span>
+                <span className="font-medium text-slate-200">
+                  {matchStatusText} · Innings {replayedScorecard.currentInnings}/2
+                </span>
+              </span>
+              {latestOverSummary && (
+                <span className="tabular-nums">
+                  <span className="text-slate-500">Over {latestOverSummary.over} </span>
+                  <span className="font-mono font-medium text-white">
+                    {latestOverSummary.runs} runs, {latestOverSummary.wickets}w
+                  </span>
+                </span>
+              )}
+              <span className="tabular-nums">
+                <span className="text-slate-500">Extras </span>
+                <span className="font-mono font-medium text-slate-200">
+                  {currentInn.extras.total}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4 tabular-nums">
+              <span>
+                <span className="text-slate-500">4s </span>
+                <span className="font-mono font-semibold text-[#c6f135]">{boundaryCount.fours}</span>
+              </span>
+              <span>
+                <span className="text-slate-500">6s </span>
+                <span className="font-mono font-semibold text-amber-300">{boundaryCount.sixes}</span>
+              </span>
+              <span>
+                <span className="text-slate-500">Progress </span>
+                <span className="font-mono font-semibold text-white">{progressPct}%</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Notices: Gap warning + Over-scored broadcast toast */}
+        {(gapWarning || toast) && (
+          <div className="mx-auto max-w-[1440px] space-y-2.5 px-4 pt-5 sm:px-6 lg:px-10">
+            {gapWarning && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <span>{gapWarning}</span>
+              </div>
+            )}
+            {toast && (
+              <div
+                role="status"
+                className="animate-ball-arrive flex items-center justify-between gap-3 rounded-xl border border-[#c6f135]/35 bg-[#c6f135]/10 px-4 py-3 text-xs font-medium text-[#e9fd96]"
+              >
+                <span>{toast}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Catch Me Up Celebration Recap (full width editorial band when active) */}
+        {(recap || recapLoading || recapError) && (
+          <div className="mx-auto max-w-[1440px] px-4 pt-6 sm:px-6 lg:px-10">
+            <RecapCard
+              recap={recap}
+              loading={recapLoading}
+              error={recapError}
+              onDismiss={() => {
+                setRecap(null);
+                setRecapError(null);
+              }}
+              onJumpToSeq={handleJumpToSeq}
+            />
+          </div>
+        )}
+
+        {/* ZONE 4: Broadcast Section Masthead & Active Experience */}
+        <div
+          ref={contentAnchorRef}
+          className="mx-auto max-w-[1440px] scroll-mt-16 px-4 pt-8 sm:px-6 lg:px-10"
+        >
+          {/* Editorial Section Masthead */}
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
+            <div>
+              <h2 className="font-display text-3xl font-extrabold tracking-wide text-white sm:text-4xl">
+                {activeTabMeta.label}
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-400">{activeTabMeta.subtitle}</p>
+            </div>
+            {activeTab === 'feed' && (
+              <span className="font-mono text-xs tabular-nums text-slate-400">
+                {displayFeed.length} deliveries shown
+              </span>
+            )}
+          </div>
+
+          {/* Active Section Panel */}
+          <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+            {activeTab === 'feed' && (
+              <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+                {/* Editorial Broadcast Commentary Timeline (NO card wrapper) */}
+                <section aria-label="Ball-by-ball commentary">
+                  {matchError && (
+                    <div
+                      role="alert"
+                      className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+                    >
+                      {matchError}
+                    </div>
+                  )}
+
+                  {displayFeed.length === 0 ? (
+                    <div className="py-16 text-center">
+                      {dbReady ? (
+                        <div className="mx-auto max-w-sm space-y-3">
+                          <Activity className="mx-auto h-7 w-7 text-[#c6f135]" aria-hidden="true" />
+                          <p className="text-base font-semibold text-white">
+                            Waiting for the next delivery
+                          </p>
+                          <p className="text-sm text-slate-400">
+                            Commentary appears here live as each ball is bowled.
+                          </p>
+                          <div className="space-y-2 pt-3">
+                            <div className="mx-auto h-3 w-3/4 rounded bg-white/[0.06] animate-skeleton" />
+                            <div className="mx-auto h-3 w-1/2 rounded bg-white/[0.04] animate-skeleton" />
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-slate-400">
+                          Live commentary will begin once the match feed connects.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <ol className="divide-y divide-white/[0.07]">
+                      {displayFeed.map((ball, idx) => {
+                        const badge = ballBadge(ball);
+                        const commentary = commentaryByKey[`${ball.runId}:${ball.seq}`];
+                        const commMeta = commentary
+                          ? commentarySourceMeta(commentary.source)
+                          : null;
+                        const isHighlighted = highlightedSeq === ball.seq;
+                        const isBigMoment =
+                          Boolean(ball.wicket) || ball.batRuns === 6 || ball.batRuns === 4;
+
+                        return (
+                          <li
+                            key={`${ball.matchId}:${ball.runId}:${ball.seq}`}
+                            ref={(node) => {
+                              if (node) ballRowRefs.current.set(ball.seq, node);
+                              else ballRowRefs.current.delete(ball.seq);
+                            }}
+                            className={`flex items-start gap-4 px-3 py-5 transition sm:gap-5 sm:px-4 ${
+                              idx === 0 ? 'animate-ball-arrive' : ''
+                            } ${
+                              isHighlighted
+                                ? 'bg-[#c6f135]/12 ring-1 ring-inset ring-[#c6f135]/50'
+                                : ball.wicket
+                                  ? 'bg-gradient-to-r from-rose-500/[0.11] via-rose-500/[0.03] to-transparent'
+                                  : ball.batRuns === 6
+                                    ? 'bg-gradient-to-r from-amber-400/[0.1] via-amber-400/[0.025] to-transparent'
+                                    : ball.batRuns === 4
+                                      ? 'bg-gradient-to-r from-[#c6f135]/[0.085] via-[#c6f135]/[0.02] to-transparent'
+                                      : 'hover:bg-white/[0.02]'
+                            }`}
+                          >
+                            {/* Over stamp + delivery marker */}
+                            <div className="flex w-14 shrink-0 flex-col items-center gap-1.5 tabular-nums sm:w-16">
+                              <span
+                                className={`flex h-11 w-11 items-center justify-center rounded-lg font-display text-xl font-extrabold leading-none ${badge.className}`}
+                              >
+                                {badge.label}
+                              </span>
+                              <span className="font-mono text-[11px] font-medium text-slate-400">
                                 {ball.over}.{ball.ball}
                               </span>
                             </div>
-                            <p className="text-xs text-slate-400">
-                              <span>Inn {ball.innings}</span>
-                              {!ball.legal && <span className="text-amber-300"> · illegal</span>}
-                              <span aria-hidden="true"> · </span>
-                              <span>
-                                {ball.bowler} to {ball.striker}
-                              </span>
-                              <span aria-hidden="true"> · </span>
-                              <span className="font-mono text-slate-500">#{ball.seq}</span>
-                            </p>
-                            {commentary && commMeta && (
-                              <p className="pt-1 text-xs leading-relaxed text-slate-300">
-                                <span className={`font-semibold ${commMeta.className}`}>
-                                  {commMeta.label}
+
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p
+                                  className={`min-w-0 leading-snug ${
+                                    isBigMoment
+                                      ? 'font-display text-2xl font-bold tracking-wide text-white'
+                                      : 'text-sm font-semibold text-white sm:text-base'
+                                  }`}
+                                >
+                                  {describeBall(ball)}
+                                </p>
+                                <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
+                                  #{ball.seq}
                                 </span>
-                                <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
-                                <span>{commentary.text}</span>
+                              </div>
+
+                              <p className="text-xs text-slate-400">
+                                <span>Innings {ball.innings}</span>
+                                {!ball.legal && (
+                                  <span className="text-amber-300"> · extra delivery</span>
+                                )}
+                                <span aria-hidden="true"> · </span>
+                                <span>
+                                  {ball.bowler} to {ball.striker}
+                                </span>
                               </p>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+
+                              {commentary && commMeta && (
+                                <p className="max-w-[68ch] pt-1 text-sm leading-relaxed text-slate-200">
+                                  {commentary.text}{' '}
+                                  <span className={`ml-1.5 text-xs font-medium ${commMeta.className}`}>
+                                    — {commMeta.label}
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </section>
+
+                {/* Editorial Match Pulse Rail (100% real cricket data, ZERO auth/diagnostics) */}
+                <aside className="space-y-8 border-t border-white/[0.08] pt-8 lg:sticky lg:top-20 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+                  <div>
+                    <h3 className="font-display text-xl font-bold tracking-wide text-white">
+                      Innings Snapshot
+                    </h3>
+                    <dl className="mt-3 divide-y divide-white/[0.06] text-sm tabular-nums">
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-slate-400">Top Batter</dt>
+                        <dd className="text-right font-semibold text-white">
+                          {topBatter ? (
+                            <>
+                              {topBatter.name}{' '}
+                              <span className="font-mono text-xs text-[#c6f135]">
+                                {topBatter.runs}({topBatter.balls})
+                              </span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-slate-400">Leading Bowler</dt>
+                        <dd className="text-right font-semibold text-white">
+                          {topBowler ? (
+                            <>
+                              {topBowler.name}{' '}
+                              <span className="font-mono text-xs text-amber-300">
+                                {topBowler.wickets}/{topBowler.runsConceded}
+                              </span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-slate-400">Boundaries</dt>
+                        <dd className="font-mono text-xs text-slate-200">
+                          {boundaryCount.fours} fours · {boundaryCount.sixes} sixes
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-slate-400">Extras</dt>
+                        <dd className="font-mono text-xs text-slate-200">
+                          {currentInn.extras.total} total
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {currentInn.overSummaries.length > 0 && (
+                    <div>
+                      <h3 className="font-display text-xl font-bold tracking-wide text-white">
+                        Over Momentum
+                      </h3>
+                      <div className="mt-3 space-y-2.5">
+                        {currentInn.overSummaries.slice(-5).map((ov) => {
+                          const barPct = Math.min(100, Math.round((ov.runs / 18) * 100));
+                          return (
+                            <div key={ov.over} className="space-y-1 tabular-nums">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-400">
+                                  Over {ov.over}
+                                  {ov.complete ? '' : ` (${ov.legalBalls}/6)`}
+                                </span>
+                                <span className="font-mono font-semibold text-white">
+                                  {ov.runs} runs{ov.wickets > 0 ? ` · ${ov.wickets}w` : ''}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                                <div
+                                  className={`h-full origin-left rounded-full transition-transform duration-300 ${
+                                    ov.runs >= 11
+                                      ? 'bg-amber-400'
+                                      : ov.runs >= 6
+                                        ? 'bg-[#c6f135]'
+                                        : 'bg-slate-400'
+                                  }`}
+                                  style={{ transform: `scaleX(${Math.max(0.04, barPct / 100)})` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => selectTab('predict', true)}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#c6f135] px-4 text-sm font-bold text-[#080c13] transition hover:bg-[#d6f85c] active:scale-[0.99]"
+                    >
+                      <Target className="h-4 w-4" aria-hidden="true" />
+                      Predict Next Over
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectTab('chat', true)}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-4 text-sm font-semibold text-white transition hover:border-white/25 hover:bg-white/[0.07]"
+                    >
+                      <MessageSquare className="h-4 w-4 text-[#c6f135]" aria-hidden="true" />
+                      Join Fan Zone
+                    </button>
+                  </div>
+                </aside>
+              </div>
             )}
 
             {activeTab === 'scorecard' && (
@@ -1307,6 +1618,7 @@ export default function App() {
                 dbReady={dbReady}
                 lastScoredTick={lastScoredTick}
                 currentRunId={activeRunId}
+                onRequestSignIn={() => setAccountOpen(true)}
               />
             )}
 
@@ -1318,6 +1630,7 @@ export default function App() {
                 messages={chatMessages}
                 loading={chatLoading}
                 dbReady={dbReady}
+                onRequestSignIn={() => setAccountOpen(true)}
               />
             )}
 
@@ -1339,253 +1652,12 @@ export default function App() {
             )}
           </div>
         </div>
-
-        {/* Right Sidebar: Account, Admin Console (role-gated), Match Pulse */}
-        <aside className="space-y-5">
-          <section
-            id="account-section"
-            className="kb-surface scroll-mt-20 rounded-2xl p-5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold tracking-wide text-white">
-                {user ? 'Profile' : 'Fan Account'}
-              </h2>
-              {user && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setToken(null);
-                    setUser(null);
-                    setAuthMsg(null);
-                    setSimMsg(null);
-                  }}
-                  className="inline-flex min-h-[32px] items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-white"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  Sign out
-                </button>
-              )}
-            </div>
-
-            {user ? (
-              <div className="mt-4 space-y-3">
-                <div className="flex items-center gap-3">
-                  <div
-                    aria-hidden="true"
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display text-lg font-bold ${
-                      user.role === 'admin'
-                        ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
-                        : 'bg-[#c6f135]/15 text-[#c6f135] border border-[#c6f135]/35'
-                    }`}
-                  >
-                    {getInitials(user.name)}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate font-semibold text-white">{user.name}</span>
-                      <span className="text-[11px] font-medium text-slate-400 capitalize">
-                        · {user.role}
-                      </span>
-                    </div>
-                    <p className="truncate text-xs text-slate-400">{user.email}</p>
-                  </div>
-                </div>
-                <p className="border-t border-white/[0.06] pt-3 text-xs text-slate-500">
-                  Session clears when you refresh or sign out.
-                </p>
-              </div>
-            ) : (
-              <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
-                <div className="grid grid-cols-2 rounded-lg bg-[#0b1019] p-1 text-xs">
-                  <button
-                    type="button"
-                    aria-pressed={authMode === 'signup'}
-                    onClick={() => setAuthMode('signup')}
-                    className={`min-h-[38px] rounded-md font-semibold transition ${
-                      authMode === 'signup'
-                        ? 'bg-white/[0.1] text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Sign up
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={authMode === 'login'}
-                    onClick={() => setAuthMode('login')}
-                    className={`min-h-[38px] rounded-md font-semibold transition ${
-                      authMode === 'login'
-                        ? 'bg-white/[0.1] text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Log in
-                  </button>
-                </div>
-
-                {authMode === 'signup' && (
-                  <input
-                    type="text"
-                    required
-                    aria-label="Display name"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Display name"
-                    className="min-h-[44px] w-full rounded-lg border border-white/10 bg-[#0b1019] px-3.5 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
-                  />
-                )}
-                <input
-                  type="email"
-                  required
-                  aria-label="Email address"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email address"
-                  className="min-h-[44px] w-full rounded-lg border border-white/10 bg-[#0b1019] px-3.5 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
-                />
-                <input
-                  type="password"
-                  required
-                  aria-label="Password"
-                  autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={authMode === 'signup' ? 'Password (min 8 chars)' : 'Password'}
-                  className="min-h-[44px] w-full rounded-lg border border-white/10 bg-[#0b1019] px-3.5 text-sm text-white placeholder-slate-500 transition focus:border-[#c6f135] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#c6f135] px-4 text-sm font-bold text-[#090d14] transition hover:bg-[#d5f75c] active:scale-[0.99] disabled:opacity-60"
-                >
-                  <LogIn className="h-4 w-4" aria-hidden="true" />
-                  {authBusy ? 'Working...' : authMode === 'signup' ? 'Create account' : 'Log in'}
-                </button>
-              </form>
-            )}
-
-            {authMsg && (
-              <p
-                role={authMsg.kind === 'err' ? 'alert' : 'status'}
-                className={`mt-3 text-xs font-medium ${
-                  authMsg.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
-                }`}
-              >
-                {authMsg.text}
-              </p>
-            )}
-          </section>
-
-          {/* Admin-Only Controls — strictly role-gated */}
-          {user?.role === 'admin' && (
-            <section className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.05] p-5">
-              <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                <h2 className="font-display text-lg font-bold tracking-wide text-amber-100">
-                  Admin Simulator
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-amber-100/70">
-                Match operator controls for stepping deliveries and managing the live loop.
-              </p>
-              <div className="mt-4 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={simBusy}
-                  onClick={() => void handleSimulateAction('step')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#0b1019] px-3 text-xs font-semibold text-white transition hover:border-amber-300/40 hover:bg-white/[0.06] disabled:opacity-50"
-                >
-                  <SkipForward className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                  Step ball
-                </button>
-                <button
-                  type="button"
-                  disabled={simBusy}
-                  onClick={() => void handleSimulateAction('next_run')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#0b1019] px-3 text-xs font-semibold text-white transition hover:border-amber-300/40 hover:bg-white/[0.06] disabled:opacity-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                  New run
-                </button>
-                <button
-                  type="button"
-                  disabled={simBusy}
-                  onClick={() => void handleSimulateAction('start')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-                >
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  Start loop
-                </button>
-                <button
-                  type="button"
-                  disabled={simBusy}
-                  onClick={() => void handleSimulateAction('pause')}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
-                >
-                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                  Pause loop
-                </button>
-              </div>
-              {simMsg && (
-                <p
-                  role={simMsg.kind === 'err' ? 'alert' : 'status'}
-                  className={`mt-3 text-xs font-medium ${
-                    simMsg.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  {simMsg.text}
-                </p>
-              )}
-            </section>
-          )}
-
-          {/* Match Details Panel */}
-          {sysStatus && (
-            <section className="kb-surface rounded-2xl p-5">
-              <h2 className="font-display text-lg font-bold tracking-wide text-white">
-                Match Info
-              </h2>
-              <dl className="mt-3 divide-y divide-white/[0.06] text-xs tabular-nums">
-                <div className="flex items-center justify-between py-2.5">
-                  <dt className="text-slate-400">Database</dt>
-                  <dd
-                    className={`font-medium capitalize ${
-                      dbReady ? 'text-emerald-300' : 'text-amber-300'
-                    }`}
-                  >
-                    {sysStatus.db.replace('_', ' ')}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <dt className="text-slate-400">Fans watching</dt>
-                  <dd className="font-mono font-medium text-white">
-                    {sysStatus.connectedClients}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <dt className="text-slate-400">Ball cadence</dt>
-                  <dd className="font-mono font-medium text-slate-200">
-                    {(sysStatus.simIntervalMs / 1000).toFixed(1)}s
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <dt className="text-slate-400">Active run</dt>
-                  <dd className="max-w-[140px] truncate font-mono text-slate-200">
-                    {activeRunId ?? '—'}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          )}
-        </aside>
       </main>
 
-      {/* Mobile Fixed Bottom Tab Bar */}
+      {/* Mobile Fixed Bottom Navigation Bar */}
       <nav
         aria-label="Mobile match navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#0b1019]/95 backdrop-blur-md pb-safe sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.09] bg-[#080c13]/95 backdrop-blur-md pb-safe md:hidden"
       >
         <div className="grid grid-cols-6">
           {TABS.map((tab) => {
@@ -1596,7 +1668,7 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 aria-current={selected ? 'page' : undefined}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => selectTab(tab.id, false)}
                 className={`relative flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-[10px] font-medium transition ${
                   selected ? 'text-[#c6f135]' : 'text-slate-400 hover:text-slate-200'
                 }`}
@@ -1614,6 +1686,33 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Slide-Over Account & Admin Drawer */}
+      <AccountDrawer
+        open={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        user={user}
+        authMode={authMode}
+        setAuthMode={setAuthMode}
+        name={name}
+        setName={setName}
+        email={email}
+        setEmail={setEmail}
+        password={password}
+        setPassword={setPassword}
+        authBusy={authBusy}
+        authMsg={authMsg}
+        onSubmitAuth={handleAuthSubmit}
+        onSignOut={() => {
+          setToken(null);
+          setUser(null);
+          setAuthMsg(null);
+          setSimMsg(null);
+        }}
+        simBusy={simBusy}
+        simMsg={simMsg}
+        onSimulateAction={(action) => void handleSimulateAction(action)}
+      />
     </div>
   );
 }

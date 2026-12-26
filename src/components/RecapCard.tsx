@@ -40,25 +40,25 @@ export function RecapCard({
       className="kb-surface animate-ball-arrive relative overflow-hidden rounded-2xl"
     >
       {/* Atmospheric team celebration header band */}
-      <div className="relative h-28 overflow-hidden sm:h-32">
+      <div className="relative h-36 overflow-hidden sm:h-44">
         <ResilientPhoto
           src={matchCelebrationBanner}
           alt="Cricket team celebrating a wicket together under stadium floodlights"
-          className="h-full w-full object-cover object-[50%_38%]"
+          className="h-full w-full object-cover object-[50%_38%] opacity-85"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101621] via-[#101621]/55 to-[#090d14]/45"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0f1622] via-[#0f1622]/45 to-[#080c13]/30"
         />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#c6f135]/65 to-transparent"
         />
 
-        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-5 pb-3.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-5 pb-4 sm:px-7">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
             <Sparkles className="h-4 w-4 text-[#c6f135]" aria-hidden="true" />
-            <h2 className="font-display text-xl font-bold tracking-wide text-white">
+            <h2 className="font-display text-2xl font-extrabold tracking-wide text-white sm:text-3xl">
               Catch Me Up
             </h2>
             {meta && (
