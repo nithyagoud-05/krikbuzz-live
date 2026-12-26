@@ -58,7 +58,7 @@ Pure TypeScript cricket logic shared identically between backend and frontend:
   - Tick loop persists deliveries inside MongoDB replica set transactions and broadcasts via WebSocket (`server/ws.ts`) with sequence replay and gap detection.
   - Predictions strictly validate `runId` (returning `409` on stale run) and `nextPermittedOver` (returning `409` if out of window) inside a transaction.
   - Idempotent startup recovery sweep (`recoverUnscoredLockedOvers`) detects any locked overs whose final delivery is committed and scores them safely without double-scoring.
-  - Production leaderboard excludes `isTestAccount` users and defensively deduplicates per `(userId, runId, innings, over)`.
+  - Public leaderboard excludes the six exact known contract-test UUIDs (`server/test-accounts.ts` → `VERIFIED_P2_TEST_USER_IDS`) server-side in `$match` and before ranking (never by display name or email pattern and without modifying DB records), excludes accounts flagged `isTestAccount: true` in production, and defensively deduplicates per `(userId, runId, innings, over)`.
 - **Gemini Integrations & Shared Quota Cooldown (`server/gemini.ts`, `server/ask.ts`, `server/chat.ts`)**
   - **Shared Quota Cooldown**: When any Gemini call hits HTTP `429` / quota exhaustion, `recordGeminiQuotaHit()` trips an exponential backoff cooldown shared across commentary, Ask routing, and chat moderation so repeated outbound calls are avoided.
   - **Grounded Ask (`server/ask.ts`)**: Prompt-injection guard and `detectHistoricalOrExternalQuestion()` run before Gemini intent routing. Gemini only selects an allowlisted intent enum; all numerical answers and `evidenceSeqs` are computed deterministically from stored `balls`.

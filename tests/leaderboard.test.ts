@@ -21,12 +21,15 @@ function createInMemoryLeaderboardCols(
         lastPipeline = pipeline;
         return {
           async toArray() {
-            const matchStage = pipeline[0] as { $match?: { matchId?: string; points?: unknown } };
+            const matchStage = pipeline[0] as {
+              $match?: { matchId?: string; points?: unknown; userId?: { $nin?: string[] } };
+            };
             const matchId = matchStage.$match?.matchId;
+            const excludedIds = new Set(matchStage.$match?.userId?.$nin ?? []);
 
-            // Mirror the exact pipeline semantics: scored only -> sort latest -> dedup per (userId, runId, innings, over) -> sum per userId.
+            // Mirror the exact pipeline semantics: scored only, excluding $nin userIds -> sort latest -> dedup per (userId, runId, innings, over) -> sum per userId.
             const filtered = initialPredictions
-              .filter((p) => p.matchId === matchId && p.points !== null)
+              .filter((p) => p.matchId === matchId && p.points !== null && !excludedIds.has(p.userId))
               .sort(
                 (a, b) =>
                   (b.scoredAt ?? '').localeCompare(a.scoredAt ?? '') ||
@@ -461,5 +464,63 @@ test('targeted P2 cleanup aborts with zero writes if any verified ID fails email
   assert.equal(memMissing.getUpdateCalls(), 0);
   assert.equal(resMissing.mismatches.length, 1);
   assert.equal(resMissing.mismatches[0].id, VERIFIED_P2_TEST_USER_IDS[5]);
+});
+
+test('code-only leaderboard exclusion removes only the six exact contract-test UUIDs without DB flags, keeps test-looking genuine users, and preserves competition ranking', async () => {
+  const exactExcluded = [...VERIFIED_P2_TEST_USER_IDS];
+  const predictions: PredictionDoc[] = [
+    // Six exact known contract-test accounts (NO isTestAccount flag set)
+    ...exactExcluded.map((userId) => makePrediction({ userId, points: 3, exactHit: false })),
+    // Genuine fan account
+    makePrediction({ userId: 'u-genuine-1', points: 13, exactHit: true, scoredAt: '2026-12-26T01:00:00.000Z' }),
+    // Test-looking accounts whose IDs are NOT in the exact six UUID allowlist (must remain visible)
+    makePrediction({ userId: 'u-other-p2-name', points: 10, exactHit: true }),
+    makePrediction({ userId: 'u-other-p2-email', points: 10, exactHit: true }),
+    // UUID differing by one character from the first excluded UUID (must remain visible)
+    makePrediction({ userId: '1730a8b2-d062-4b30-bf46-ca252792a52c', points: 3, exactHit: false }),
+  ];
+
+  const users = [
+    ...exactExcluded.map((id) => ({ id, name: 'P2 Tester' })),
+    { id: 'u-genuine-1', name: 'Ananya' },
+    { id: 'u-other-p2-name', name: 'P2 Tester' },
+    { id: 'u-other-p2-email', name: 'p2-fan-9999999999@example.com' },
+    { id: '1730a8b2-d062-4b30-bf46-ca252792a52c', name: 'Rohan' },
+  ];
+
+  const { cols, getLastPipeline } = createInMemoryLeaderboardCols(predictions, users);
+
+  // Even with excludeTestAccounts: false, the six exact UUIDs are excluded before ranking.
+  const board = await getMatchLeaderboardWithCollections(cols, 'demo', {
+    excludeTestAccounts: false,
+  });
+
+  // Verify MongoDB $match stage itself excludes only the exact six UUIDs.
+  const matchStage = getLastPipeline()[0] as {
+    $match?: { userId?: { $nin?: string[] } };
+  };
+  assert.deepEqual(matchStage.$match?.userId?.$nin, exactExcluded);
+
+  for (const excludedId of exactExcluded) {
+    assert.equal(
+      board.some((entry) => entry.userId === excludedId),
+      false,
+      `Expected exact excluded UUID ${excludedId} to be absent from leaderboard`,
+    );
+  }
+
+  assert.deepEqual(
+    board.map((r) => [r.rank, r.userId, r.name, r.points, r.exactHits, r.scoredCount]),
+    [
+      [1, 'u-genuine-1', 'Ananya', 13, 1, 1],
+      [2, 'u-other-p2-email', 'p2-fan-9999999999@example.com', 10, 1, 1],
+      [2, 'u-other-p2-name', 'P2 Tester', 10, 1, 1],
+      [4, '1730a8b2-d062-4b30-bf46-ca252792a52c', 'Rohan', 3, 0, 1],
+    ],
+  );
+
+  // No predictions or users were deleted or mutated.
+  assert.equal(predictions.length, 10);
+  assert.equal(users.length, 10);
 });
 

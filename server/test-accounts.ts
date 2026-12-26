@@ -14,6 +14,15 @@ export const VERIFIED_P2_TEST_USER_IDS = [
   'cad465db-5aeb-45a8-961b-c4a803611064',
 ] as const;
 
+const EXCLUDED_LEADERBOARD_USER_ID_SET: ReadonlySet<string> = new Set(VERIFIED_P2_TEST_USER_IDS);
+
+/**
+ * Exact UUID match only — never matches by display name or email pattern.
+ */
+export function isExcludedLeaderboardUserId(userId: string): boolean {
+  return EXCLUDED_LEADERBOARD_USER_ID_SET.has(userId);
+}
+
 /**
  * Strict email pattern emitted by tests/phase2-contract.test.ts:
  * `p2-fan-${Date.now()}@example.com`

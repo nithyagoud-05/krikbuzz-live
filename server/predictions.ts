@@ -16,6 +16,7 @@ import {
 import { getCollections, withTransaction } from './db.ts';
 import type { Collections, PredictionDoc } from './db.ts';
 import { env } from './env.ts';
+import { VERIFIED_P2_TEST_USER_IDS, isExcludedLeaderboardUserId } from './test-accounts.ts';
 
 export class PredictionError extends Error {
   status: number;
@@ -449,7 +450,13 @@ export async function getMatchLeaderboardWithCollections(
       exactHits: number;
       scoredCount: number;
     }>([
-      { $match: { matchId, points: { $ne: null } } },
+      {
+        $match: {
+          matchId,
+          points: { $ne: null },
+          userId: { $nin: [...VERIFIED_P2_TEST_USER_IDS] },
+        },
+      },
       // Defensive per-(userId, runId, innings, over) dedup so duplicate records cannot inflate standings
       // even if a legacy database lacked uniq_prediction_user_over.
       { $sort: { scoredAt: -1, createdAt: -1 } },
@@ -491,6 +498,9 @@ export async function getMatchLeaderboardWithCollections(
 
   const rows: Omit<LeaderboardEntry, 'rank'>[] = [];
   for (const row of aggregated) {
+    if (isExcludedLeaderboardUserId(row._id)) {
+      continue;
+    }
     const userDoc = userById.get(row._id);
     if (excludeTestAccounts && userDoc?.isTestAccount === true) {
       continue;
