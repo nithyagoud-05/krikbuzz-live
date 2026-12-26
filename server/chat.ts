@@ -550,3 +550,43 @@ export async function listRecentChatMessages(
   // Return chronologically ascending for natural chat scroll order.
   return docs.reverse();
 }
+
+export const CHAT_MESSAGE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidChatMessageId(raw: unknown): raw is string {
+  return typeof raw === 'string' && CHAT_MESSAGE_UUID_RE.test(raw.trim());
+}
+
+export interface MinimalChatDeleteCollections {
+  chatMessages: {
+    deleteOne: (filter: { id: string; matchId: string }) => Promise<{ deletedCount: number }>;
+  };
+}
+
+/**
+ * Deletes a single chat message scoped strictly to (id, matchId) and broadcasts
+ * removal to connected clients. Callers MUST enforce server-side admin RBAC first.
+ */
+export async function deleteChatMessage(input: {
+  matchId: string;
+  messageId: string;
+  onBroadcast?: (event: { id: string; matchId: string }) => void;
+  collections?: MinimalChatDeleteCollections;
+}): Promise<{ deleted: true; id: string; matchId: string }> {
+  const messageId = input.messageId.trim();
+  if (!isValidChatMessageId(messageId)) {
+    throw new ChatError(400, 'Invalid chat message ID.');
+  }
+
+  const { chatMessages } = input.collections ?? getCollections();
+  const res = await chatMessages.deleteOne({ id: messageId, matchId: input.matchId });
+  if (!res || res.deletedCount === 0) {
+    throw new ChatError(404, 'Chat message not found.');
+  }
+
+  if (input.onBroadcast) {
+    input.onBroadcast({ id: messageId, matchId: input.matchId });
+  }
+
+  return { deleted: true, id: messageId, matchId: input.matchId };
+}

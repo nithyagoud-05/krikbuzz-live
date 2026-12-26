@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Clock, LogIn, MessageSquare, RotateCcw, Send, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, Clock, LogIn, MessageSquare, RotateCcw, Send, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { ChatMessage } from '../../shared/cricket.ts';
 import fanCrowdStands from '../assets/images/fan_crowd_stands_1798267493528.jpg';
 import { apiFetch } from '../lib/api.ts';
@@ -12,12 +12,14 @@ interface ChatPanelProps {
   authStatus: 'checking' | 'authenticated' | 'unauthenticated' | 'unavailable';
   authRestoreError: string | null;
   currentUserId: string | null;
+  isAdmin?: boolean;
   messages: ChatMessage[];
   loading: boolean;
   dbReady: boolean;
   onRequestSignIn: () => void;
   onRetrySession: () => void;
   onUnauthorized: () => void;
+  onMessageDeleted?: (messageId: string) => void;
 }
 
 function initials(name: string): string {
@@ -34,15 +36,19 @@ export function ChatPanel({
   authStatus,
   authRestoreError,
   currentUserId,
+  isAdmin = false,
   messages,
   loading,
   dbReady,
   onRequestSignIn,
   onRetrySession,
   onUnauthorized,
+  onMessageDeleted,
 }: ChatPanelProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{
     kind: 'rejected' | 'held' | 'rate' | 'err';
     text: string;
@@ -161,6 +167,47 @@ export function ChatPanel({
     }
   };
 
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!isAdmin || deletingId) return;
+    setDeletingId(messageId);
+    setNotice(null);
+    try {
+      const res = await apiFetch(
+        `/api/matches/${encodeURIComponent(matchId)}/chat/${encodeURIComponent(messageId)}`,
+        {
+          method: 'DELETE',
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        },
+      );
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (res.status === 404) {
+        onMessageDeleted?.(messageId);
+        setConfirmDeleteId(null);
+        return;
+      }
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setNotice({
+          kind: 'err',
+          text: data.error ?? `Couldn't delete message (${res.status}).`,
+        });
+        return;
+      }
+      onMessageDeleted?.(messageId);
+      setConfirmDeleteId(null);
+    } catch {
+      setNotice({
+        kind: 'err',
+        text: "Couldn't reach the server to delete that message.",
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (sending) return;
@@ -267,13 +314,47 @@ export function ChatPanel({
                 )}
 
                 <div className={`flex min-w-0 max-w-[82%] flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                  <div className="mb-1 flex items-baseline gap-2 text-xs">
+                  <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
                     <span className={`font-semibold ${isMe ? 'text-[#3f6212]' : 'text-[#0e1520]'}`}>
                       {msg.userName}
                     </span>
                     <span className="font-mono text-xs text-[#64748b] tabular-nums">
                       {timeLabel}
                     </span>
+                    {isAdmin && (
+                      confirmDeleteId === msg.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={deletingId === msg.id}
+                            onClick={() => void handleDeleteMessage(msg.id)}
+                            aria-label={`Confirm delete message from ${msg.userName}`}
+                            className="rounded border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            {deletingId === msg.id ? 'Deleting...' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === msg.id}
+                            onClick={() => setConfirmDeleteId(null)}
+                            aria-label="Cancel message deletion"
+                            className="rounded border border-[#e3e6e0] bg-white px-1.5 py-0.5 text-xs text-[#4b5563] transition hover:bg-[#f1f5f9]"
+                          >
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(msg.id)}
+                          aria-label={`Delete message from ${msg.userName}`}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-[#64748b] transition hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      )
+                    )}
                   </div>
                   <p
                     className={`break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${

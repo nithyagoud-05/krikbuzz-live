@@ -36,6 +36,7 @@ import { env } from './env.ts';
 import { answerMatchQuestion } from './ask.ts';
 import {
   ChatError,
+  deleteChatMessage,
   getModerationStatus,
   listRecentChatMessages,
   submitChatMessage,
@@ -671,6 +672,44 @@ export function createApiRouter(): express.Router {
             ...(err.held ? { held: true } : {}),
             ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
           });
+          return;
+        }
+        throw err;
+      }
+    }),
+  );
+
+  // Admin-only demo moderation: DELETE /api/matches/:id/chat/:messageId
+  // Strictly deletes a single message scoped to (matchId, messageId) and broadcasts chat_deleted.
+  router.delete(
+    '/matches/:id/chat/:messageId',
+    requireAuth,
+    requireAdmin,
+    requireDb,
+    asyncHandler(async (req, res) => {
+      const matchId = parseSafeId(req.params.id);
+      if (!matchId) {
+        res.status(400).json({ error: 'Invalid match ID.' });
+        return;
+      }
+      const messageId = typeof req.params.messageId === 'string' ? req.params.messageId : '';
+
+      try {
+        const result = await deleteChatMessage({
+          matchId,
+          messageId,
+          onBroadcast: (event) => {
+            broadcastToMatch(matchId, {
+              type: 'chat_deleted',
+              id: event.id,
+              matchId: event.matchId,
+            });
+          },
+        });
+        res.json({ ok: true, id: result.id, matchId: result.matchId });
+      } catch (err) {
+        if (err instanceof ChatError) {
+          res.status(err.status).json({ error: err.message });
           return;
         }
         throw err;

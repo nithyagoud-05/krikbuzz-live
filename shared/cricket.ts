@@ -294,6 +294,11 @@ export type WsServerMessage =
       createdAt: string;
     }
   | {
+      type: 'chat_deleted';
+      id: string;
+      matchId: string;
+    }
+  | {
       type: 'over_scored';
       matchId: string;
       runId: string;

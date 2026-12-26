@@ -616,6 +616,10 @@ export default function App() {
         ]);
         return;
       }
+      if (msg.type === 'chat_deleted') {
+        setChatMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        return;
+      }
       if (msg.type === 'commentary') {
         mergeCommentary([
           {
@@ -1819,12 +1823,16 @@ export default function App() {
                 authStatus={authStatus}
                 authRestoreError={authRestoreError}
                 currentUserId={user?.id ?? null}
+                isAdmin={user?.role === 'admin'}
                 messages={chatMessages}
                 loading={chatLoading}
                 dbReady={dbReady}
                 onRequestSignIn={() => setAccountOpen(true)}
                 onRetrySession={() => void restoreSession()}
                 onUnauthorized={handleUnauthorized}
+                onMessageDeleted={(messageId) =>
+                  setChatMessages((prev) => prev.filter((m) => m.id !== messageId))
+                }
               />
             )}
 
