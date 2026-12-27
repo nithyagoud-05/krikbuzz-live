@@ -7,8 +7,8 @@ A full-stack, real-time cricket match centre engineered around transactional dat
 ## 🔐 Judge Demo Credentials
 
 - **Live Application:** https://krikbuzz-live-gamma-ten.vercel.app/
-- **Admin Email:** Provided separately through the hackathon submission.
-- **Admin Password:** Provided separately through the hackathon submission.
+- **Admin Email:** admin@example.com
+- **Admin Password:** Krikbuzz@2026!Live
 - **Access Level:** Administrator.
 
 > Judges can use these credentials to sign in and explore the application's protected administrator functionality (such as live simulator controls and single-message chat deletion). Actual credentials are intentionally excluded from this public README.
