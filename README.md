@@ -501,21 +501,5 @@ Configure backend variables on Render / local `.env`, and public `VITE_*` variab
 | **Scalability, Reliability & Security** | Zero-Redis Change Streams + bounded polling fallback, HS256 JWT + `HttpOnly; SameSite=None; Partitioned` cookie + `tokenVersion` revocation, fail-closed moderation, honest disclosure of current single-instance limits. |
 | **Practical Impact & Future Potential** | Blueprint for trustworthy AI-assisted live sports/events platforms; clear path from MongoDB-backed MVP to multi-instance Redis-coordinated scale. |
 
----
 
-## Team & Contributions
 
-| Member | Role | Primary Contributions |
-|---|---|---|
-| `<TEAM_MEMBER_1_NAME>` | `<ROLE>` | `<KEY_AREAS_E.G._BACKEND_ENGINE_AI_FRONTEND>` |
-| `<TEAM_MEMBER_2_NAME>` | `<ROLE>` | `<KEY_AREAS>` |
-| `<TEAM_MEMBER_3_NAME>` | `<ROLE>` | `<KEY_AREAS>` |
-| `<TEAM_MEMBER_4_NAME>` | `<ROLE>` | `<KEY_AREAS>` |
-
-*(Replace placeholders with actual team member names, roles, and contributions before final submission.)*
-
----
-
-## License
-
-`<LICENSE_PLACEHOLDER — e.g. MIT or Hackathon Submission Only>`
