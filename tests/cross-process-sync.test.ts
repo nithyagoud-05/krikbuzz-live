@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { MongoClient } from 'mongodb';
 import {
   ballDocToWsMessage,
   chatDeletionDocToWsMessage,
@@ -649,3 +650,88 @@ test('per-class bounded deduplication prevents heavy chat traffic from evicting 
   assert.equal(delivered.filter((m) => m.type === 'ball').length, 1);
   assert.equal(delivered.filter((m) => m.type === 'over_scored').length, 1);
 });
+
+test('attaches change listener on real mongodb ChangeStreams to activate emitter mode and error forwarding', async () => {
+  const client = new MongoClient('mongodb://127.0.0.1:27099/test?replicaSet=rs0', {
+    serverSelectionTimeoutMS: 250,
+  });
+  const db = client.db('krikbuzz_regression_unit');
+  const realStreams = {
+    balls: db.collection('balls').watch([{ $match: { operationType: 'insert' } }], { fullDocument: 'updateLookup' }),
+    commentary: db.collection('commentary').watch([{ $match: { operationType: 'insert' } }], { fullDocument: 'updateLookup' }),
+    chatMessages: db.collection('chatMessages').watch([{ $match: { operationType: 'insert' } }], { fullDocument: 'updateLookup' }),
+    chatDeletions: db.collection('chatDeletions').watch([{ $match: { operationType: 'insert' } }], { fullDocument: 'updateLookup' }),
+    overs: db.collection('overs').watch([{ $match: { operationType: 'insert' } }], { fullDocument: 'updateLookup' }),
+  };
+  const emptyFind = () => ({ sort: () => ({ limit: () => ({ toArray: async () => [] }) }) });
+  const cols = {
+    balls: { watch: () => realStreams.balls, find: emptyFind },
+    commentary: { watch: () => realStreams.commentary, find: emptyFind },
+    chatMessages: { watch: () => realStreams.chatMessages, find: emptyFind },
+    chatDeletions: { watch: () => realStreams.chatDeletions, find: emptyFind },
+    overs: { watch: () => realStreams.overs, find: emptyFind },
+    predictions: { countDocuments: async () => 0 },
+  };
+
+  const sync = createCrossProcessSync({
+    emitEvent: () => {},
+    isReady: () => true,
+    supportsChangeStreams: () => true,
+    getCollections: () => cols as never,
+    pollIntervalMs: 60_000,
+    streamRetryBaseMs: 60_000,
+  });
+
+  try {
+    await sync.start();
+    // Without the fix, all 5 streams stay in mode=false with listenerCount('change')=0.
+    for (const [name, stream] of Object.entries(realStreams)) {
+      assert.equal(stream.listenerCount('change'), 1, `${name} stream must have a change listener attached`);
+      assert.equal((stream as unknown as { mode: unknown }).mode, 'emitter', `${name} stream must enter emitter mode`);
+    }
+
+    // Because emitter mode is active, connection failure to 127.0.0.1:27099 emits an error
+    // and triggers automatic fallback to polling instead of silently hanging in change_stream mode.
+    const deadline = Date.now() + 2_500;
+    while (Date.now() < deadline && sync.getStatus().mode !== 'polling') {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(sync.getStatus().mode, 'polling', 'unreachable ChangeStream must fall back to polling');
+    assert.ok(sync.getStatus().changeStreamErrors >= 1, 'stream error counter must increment on fallback');
+  } finally {
+    await sync.stop();
+    await client.close().catch(() => {});
+  }
+});
+
+test('attaches error and close listeners before change listener when starting streams', async () => {
+  const store = makeEmptyStore();
+  const cols = makeMockCollections(store);
+  const attachOrder: string[] = [];
+
+  const orderedHandle: CrossProcessStreamHandle = {
+    key: 'balls',
+    on: (event) => {
+      attachOrder.push(event);
+    },
+    close: async () => {},
+  };
+
+  const sync = createCrossProcessSync({
+    emitEvent: () => {},
+    isReady: () => true,
+    supportsChangeStreams: () => true,
+    getCollections: () => cols as never,
+    openChangeStreams: () => [orderedHandle],
+    pollIntervalMs: 60_000,
+    streamRetryBaseMs: 60_000,
+  });
+
+  try {
+    await sync.start();
+    assert.deepEqual(attachOrder, ['error', 'close', 'change']);
+  } finally {
+    await sync.stop();
+  }
+});
+

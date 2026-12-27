@@ -614,6 +614,7 @@ export function createCrossProcessSync(deps: CrossProcessSyncDeps) {
               }
               const fullDoc = (change as { fullDocument?: Record<string, unknown> }).fullDocument;
               if (fullDoc) onDoc(fullDoc);
+              handler(change);
             });
           } else if (event === 'error') {
             stream.on('error', (err) => handler(err));
@@ -769,6 +770,18 @@ export function createCrossProcessSync(deps: CrossProcessSyncDeps) {
       mode = 'change_stream';
       retryAttempts = 0;
       clearRetryTimer();
+
+      // Activate emitter mode on every stream AFTER error/close handlers are
+      // attached and generation state is committed. mongodb@8 ChangeStreams stay
+      // idle (mode=false, no cursor reads, no error events) until a 'change'
+      // listener is registered.
+      for (const stream of activeStreams) {
+        if (stopped || myGen !== generation) break;
+        stream.on('change', () => {});
+      }
+      if (stopped || myGen !== generation) {
+        return false;
+      }
 
       // Wait for any in-flight poll tick and run one guaranteed trailing catch-up
       // tick before disabling polling so zero events are lost during handoff.
