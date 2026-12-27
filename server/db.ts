@@ -91,6 +91,12 @@ export interface ChatMessageDoc {
   createdAt: string;
 }
 
+export interface ChatDeletionDoc {
+  id: string;
+  matchId: string;
+  deletedAt: string;
+}
+
 export interface CommentaryDoc {
   matchId: string;
   runId: string;
@@ -110,6 +116,7 @@ export interface Collections {
   overs: Collection<OverDoc>;
   predictions: Collection<PredictionDoc>;
   chatMessages: Collection<ChatMessageDoc>;
+  chatDeletions: Collection<ChatDeletionDoc>;
   commentary: Collection<CommentaryDoc>;
 }
 
@@ -146,6 +153,7 @@ export function getCollections(): Collections {
     overs: db.collection<OverDoc>('overs'),
     predictions: db.collection<PredictionDoc>('predictions'),
     chatMessages: db.collection<ChatMessageDoc>('chatMessages'),
+    chatDeletions: db.collection<ChatDeletionDoc>('chatDeletions'),
     commentary: db.collection<CommentaryDoc>('commentary'),
   };
 }
@@ -199,6 +207,14 @@ export async function ensureIndexes(): Promise<void> {
       { name: 'idx_pred_leaderboard' },
     ),
     cols.chatMessages.createIndex({ matchId: 1, createdAt: -1 }, { name: 'idx_chat_match_time' }),
+    cols.chatDeletions.createIndex(
+      { id: 1, matchId: 1 },
+      { unique: true, name: 'uniq_chat_deletion_id_match' },
+    ),
+    cols.chatDeletions.createIndex(
+      { deletedAt: 1 },
+      { name: 'idx_chat_deletion_time' },
+    ),
     cols.commentary.createIndex(
       { matchId: 1, runId: 1, seq: 1 },
       { unique: true, name: 'uniq_commentary_key' },

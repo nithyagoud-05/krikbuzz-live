@@ -22,16 +22,17 @@ React 19 + Vite 8 + Tailwind CSS 4 (Vercel SPA, vercel.json rewrite)
    │  REST (HTTPS / JSON via VITE_API_URL)   │  WebSocket (plain ws /ws via VITE_WS_URL)
    ▼                                         ▼
 Express 4 API Server (server.ts, Render) ── WS Gateway (server/ws.ts)
-   │  • Auth & RBAC (server/auth.ts)         ▲  • Room fan-out (matchId)
+   │  • Auth & RBAC (server/auth.ts)         ▲  • Room fan-out (matchId) + dedupe
    │  • Predictions (server/predictions.ts)  │  • Buffer-drain-to-live replay (limit 1000)
    │  • Fan Chat (server/chat.ts)            │  • Origin, payload & spoof guards
-   │  • Grounded AI (ask, recap, summary)    │
-   │                                         │ publish strictly AFTER tx commit
-   ▼                                         │
+   │  • Grounded AI (ask, recap, summary)    │  • Cross-process sync (server/cross-process-sync.ts)
+   │                                         │    Change Streams primary + bounded polling fallback
+   ▼                                         │ publish strictly AFTER tx commit
 MongoDB Atlas (mongodb driver) ◄────── Match Engine (server/engine.ts)
-   • users, matches, balls, overs            • Single-writer queue per matchId
-   • predictions, chatMessages               • Transactional over lock before ball 1
-   • commentary (unique indexes)             • Startup & backoff unscored-over recovery
+   • users, matches, balls, overs            • Single-leader lease + fencing token (server/lease.ts)
+   • predictions, chatMessages               • Single-writer queue per matchId
+   • commentary (unique indexes)             • Transactional over lock before ball 1
+                                             • Startup & backoff unscored-over recovery
                                              • Retention pruning (balls/overs/commentary)
                                              │
                                              ▼ (async microtask, NEVER blocks feed)
@@ -41,7 +42,7 @@ MongoDB Atlas (mongodb driver) ◄────── Match Engine (server/engine
                                        Gemini Interactions API (GEMINI_MODEL / gemini-3.5-flash-lite)
 ```
 
-> **Note:** Redis horizontal scaling (G1) is intentionally deferred; current rate limiters, caches, single-writer queues, and circuit breakers run in-process for a single Node.js instance.
+> **Note:** Cross-process live event fan-out (`balls`, `commentary`, `chat`, `over_scored`) runs over MongoDB Change Streams with automatic bounded polling fallback and deduplication — no Redis or paid broker is required. Rate limiters, caches, and circuit breakers remain in-process per Node.js instance.
 
 ---
 
@@ -49,11 +50,36 @@ MongoDB Atlas (mongodb driver) ◄────── Match Engine (server/engine
 
 | Area | Implemented Behavior |
 |---|---|
-| **Scoring & Live Feed** | Pure cricket scoring engine (`shared/cricket.ts`), single-writer MongoDB simulator (`demo` 5-over match), transactional ball writes, plain `/ws` gateway with reconnect replay (`since=seq`, capped at `1000` deliveries per query with `gap_warning` / `truncated`), JWT auth & DB-backed admin RBAC. |
-| **Predictions & Recovery** | Atomic over-run predictions (`0-5`, `6-10`, `11+`), transactional over lock before first delivery (including wides & no-balls), `bulkWrite`-first prediction scoring (`10` exact / `3` adjacent / `0` miss) before marking `overs.status = 'scored'`, pure completion guard (`isOverCompleteForScoring`), and idempotent startup/retry recovery (`recoverUnscoredOvers` / `recoverUnscoredMatchOvers`) that refuses incomplete or abandoned partial overs. |
-| **Fan Chat & Moderation** | Authenticated chat (`5 msgs / 10s / user`), deterministic abuse filter (`422`), Gemini moderation returning `503 held: true` (strictly fail-closed) on quota exhaustion or outage. Direct Gemini call bypasses the shared AI cooldown so moderation recovers immediately when quota resets. |
-| **Grounded AI & Quota Protection** | Async non-blocking ball commentary queue (`ai_generated`, `ai_cached`, `fallback` badges), **Ask the Match** (intent-enum router + deterministic stats + verified `evidenceSeqs` + prompt-injection pre-guard), **Catch Me Up** recap (`maxRetries: 0`), and **Innings Summary** (60s cache, `maxRetries: 0`). Commentary has an exponential-backoff `429`/timeout circuit breaker, and `server/gemini.ts` maintains a shared lightweight `429` cooldown across Ask/Recap/Summary to avoid hanging on exhausted quota. |
-| **Split-Origin Hosting** | `src/lib/api.ts` reads `VITE_API_URL` and `VITE_WS_URL` with same-origin fallback for local dev/preview. `vercel.json` handles SPA rewrites. `.node-version` pins Node `22`. |
+| **Scoring, Lease & Live Feed** | Pure cricket scoring engine (`shared/cricket.ts`), single-leader MongoDB simulator with atomic lease + monotonically increasing fencing token (`server/lease.ts`), transactional ball writes, plain `/ws` gateway with reconnect replay (`since=seq`, capped at `1000` deliveries per query with `gap_warning` / `truncated`), and cross-process event distribution via MongoDB Change Streams with bounded polling fallback (`server/cross-process-sync.ts`). |
+| **Predictions & Leaderboard** | Atomic over-run predictions (`0-5`, `6-10`, `11+`), transactional over lock before first delivery (including wides & no-balls), `bulkWrite`-first prediction scoring (`10` exact / `3` adjacent / `0` miss) before marking `overs.status = 'scored'`, pure completion guard (`isOverCompleteForScoring`), idempotent recovery (`recoverUnscoredOvers`), and public leaderboard with exact-ID exclusion of the 7 verified legacy `"P2 Tester"` synthetic accounts (`server/test-accounts.ts`). |
+| **Fan Chat & Moderation** | Authenticated chat (`5 msgs / 10s / user`), deterministic abuse filter (`422`), Gemini moderation with an independent circuit breaker and bounded deterministic fallback (strictly failing closed with `503 held: true` for ambiguous content or outage), and DB-verified **admin-only single-message chat deletion** (`DELETE /api/matches/:id/chat/:messageId`). |
+| **Grounded AI & Strike-Rate Q&A** | Async non-blocking ball commentary queue (`ai_generated`, `ai_cached`, `fallback` badges; cache keys namespaced by `GEMINI_MODEL`), **Ask the Match** (intent-enum router + deterministic stats including grounded **`strike_rate`** answers for highest/best, top batter, individual player, and two-player comparisons + verified `evidenceSeqs` + prompt-injection pre-guard), **Catch Me Up** recap (`maxRetries: 0`), and **Innings Summary** (60s model-namespaced cache, `maxRetries: 0`). |
+| **Split-Origin Hosting** | `src/lib/api.ts` reads `VITE_API_URL` and `VITE_WS_URL` with same-origin fallback for local dev/preview. `vercel.json` serves SPA routes while letting missing `/assets/*`, static file extensions, and `/api/*` return `404`, and attaches baseline security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`). `.node-version` pins Node `22`. |
+
+---
+
+## Demo Access & Login
+
+- **Fan Account (Self-Signup):** Judges and viewers can register directly from the app header (**Sign Up** / **Log In**, backed by `POST /api/auth/signup` and `POST /api/auth/login`). Signup always creates a standard `fan` role (`role: "fan"`).
+- **Admin Account (Optional, Backend Env Only):** Admin controls (simulator `start`/`pause`/`step`/`next_run` and single-message chat deletion) require a DB-backed `admin` account configured exclusively through backend environment variables (`ADMIN_EMAIL` and `ADMIN_PASSWORD`). Never commit or hardcode real admin credentials in the repository or frontend.
+- **Public Read-Only Access:** Live score, commentary, scorecard, leaderboard, fan chat feed, **Ask the Match**, **Catch Me Up**, and innings summaries work without logging in.
+
+## Judge Walkthrough
+
+1. **Live Score & Feed:** Open the live app (`/` or `/matches/demo`). Watch the active 5-over match advance automatically with real-time WebSocket updates (`LIVE` indicator, score, wickets, overs, and ball-by-ball timeline).
+2. **Commentary:** Check the commentary stream beside each delivery. Honest source badges indicate `ai_generated`, `ai_cached`, or deterministic `fallback`.
+3. **Scorecard:** Switch to the Scorecard tab to inspect batter runs, balls faced, fours/sixes, strike rates (wides excluded from balls faced), extras, and bowling figures computed deterministically from ball records.
+4. **Predictions:** Sign up or log in as a fan, choose the upcoming open over bucket (`0-5`, `6-10`, or `11+`), and submit a prediction before the first delivery locks the over. Once the over completes, points score automatically (`10` exact / `3` adjacent / `0` miss).
+5. **Leaderboard:** Open the Leaderboard tab to verify ranked standings (`points DESC, exactHits DESC, userId ASC`). Legacy synthetic `"P2 Tester"` accounts are excluded from public display by exact ID match.
+6. **Moderated Fan Chat:** Post a normal cricket message (accepted and broadcast). Try an abusive message (blocked with `422`). If signed in as an admin via backend env config, use the single-message delete control to remove a message (`DELETE /api/matches/:id/chat/:messageId`).
+7. **Ask the Match (including Strike Rate):** Try grounded queries:
+   - `"Who has the highest strike rate?"`
+   - `"What is the top batter's strike rate?"`
+   - `"What is A. Sharma's strike rate?"`
+   - `"Compare the strike rates of A. Sharma and R. Kulkarni"`
+   - `"What was Virat Kohli's strike rate in the 2023 IPL?"` (verifies safe out-of-scope refusal)
+   Each grounded answer returns deterministic stats and matching `evidenceSeqs`.
+8. **Catch Me Up:** Use **Catch Me Up** to generate a recap of missed balls and turning points since your last seen sequence number.
 
 ---
 
@@ -72,7 +98,8 @@ Copy `.env.example` to `.env` for local development (never commit `.env` or real
 | `JWT_SECRET` | Yes (prod) | HS256 signing secret. **Production fails fast if missing or shorter than 32 characters** (no random fallback). Dev/test uses a temporary in-memory secret if unset. |
 | `ADMIN_EMAIL` | Yes (for admin seed) | Email for bootstrap admin account (`ensureAdminAccount` refuses to auto-promote an existing non-admin user). |
 | `ADMIN_PASSWORD` | Yes (for admin seed) | Password for bootstrap admin account (8+ chars recommended). |
-| `GEMINI_API_KEY` | Yes (for live AI) | Server-side Gemini API key. Never exposed to the frontend. |
+| `GEMINI_API_KEY` | Yes (for live AI) | Server-side Gemini API key. Never exposed to the frontend. Always used when `NODE_ENV=production`. |
+| `TEST_GEMINI_API_KEY` | No (non-prod only) | Optional override used **only** when `NODE_ENV !== 'production'` (e.g. isolated preview). Ignored in production. |
 | `GEMINI_MODEL` | No (default `gemini-3.5-flash-lite`) | Centralized Gemini model ID shared by commentary, Ask the Match, Catch Me Up, innings summary, and chat moderation. |
 | `CORS_ORIGIN` | Yes (split-origin) | Comma-separated allowed frontend origins (e.g. `https://krikbuzz-live-gamma-ten.vercel.app`). |
 | `APP_URL` | No | Hosted backend URL automatically trusted by origin checks. |
@@ -103,12 +130,12 @@ npm run dev                     # Express + WS /ws + Vite middleware on PORT (de
 npm run build                   # Builds production frontend into dist/
 NODE_ENV=production npm start   # Runs server.ts natively on Node 22
 npm run lint                    # TypeScript check (tsc --noEmit)
-npm test                        # Runs 44 offline unit, security, breaker, env & recovery tests
+npm test                        # Runs offline unit, security, sync, strike-rate, Vercel config, breaker & recovery tests
 npm run test:contract           # Runs HTTP/WS contract & security tests against localhost:3000
 npm run test:load               # Runs 50-client WS load & reconnect recovery test
 ```
 
-> **Shared Demo DB Safety Warning:** `tests/phase1-contract.test.ts` and `tests/phase2-contract.test.ts` create synthetic test users, predictions, and chat messages **without deleting them**. Only run those two suites against a disposable/staging database — **not** against the shared demo MongoDB database. Safe read-only checks against the demo DB are:
+> **Shared Demo / Production DB Safety Warning:** `tests/phase1-contract.test.ts` and `tests/phase2-contract.test.ts` create synthetic test users, predictions, and chat messages **without deleting them**. **Never** run write-based contract tests against the shared demo or production MongoDB database — run them only against an isolated disposable/staging database. Safe read-only checks are:
 > ```bash
 > node --test tests/phase3-contract.test.ts tests/phase4-contract.test.ts tests/security.test.ts
 > npm run test:load
@@ -134,11 +161,12 @@ npm run test:load               # Runs 50-client WS load & reconnect recovery te
 | `GET /api/matches/:id/leaderboard` | Public | Ranked standings (`points DESC, exactHits DESC, userId ASC`). Exposes only `userId`, `name`, `points`, `exactHits`, `scoredCount`, `rank`. |
 | `GET /api/matches/:id/chat?limit=50` | Public | Recent accepted fan chat messages. |
 | `POST /api/matches/:id/chat` | Bearer | Rate-limited (`5 / 10s / user`). Moderated before save/broadcast (`422` reject, `503` held). |
+| `DELETE /api/matches/:id/chat/:messageId` | Admin | Deletes a single chat message (DB-verified admin role). Broadcasts `chat_deleted` on the owning instance. |
 | `GET /api/matches/:id/commentary` | Public | Recent ball commentary items with `source` (`ai_generated`, `ai_cached`, `fallback`). |
-| `POST /api/matches/:id/ask` | Public | Rate-limited (`12 / min / IP`). Intent-enum router + deterministic computation + `evidenceSeqs`. |
+| `POST /api/matches/:id/ask` | Public | Rate-limited (`12 / min / IP`). Intent-enum router (including `strike_rate`) + deterministic computation + `evidenceSeqs`. |
 | `GET /api/matches/:id/recap?since=seq&runId=...` | Public | Rate-limited (`20 / min / IP`). Catch Me Up summary & turning points. |
-| `GET /api/matches/:id/summary?innings=1\|2` | Public | Rate-limited (`20 / min / IP`). Innings summary (60s AI cache). |
-| `WS /ws?matchId=...&since=seq` | Public (read-only) | Broadcasts `connected`, `ball`, `commentary`, `chat`, `over_scored`, `gap_warning`, `sync_complete`, `error`. |
+| `GET /api/matches/:id/summary?innings=1\|2` | Public | Rate-limited (`20 / min / IP`). Innings summary (60s model-namespaced AI cache). |
+| `WS /ws?matchId=...&since=seq` | Public (read-only) | Broadcasts `connected`, `ball`, `commentary`, `chat`, `chat_deleted`, `over_scored`, `gap_warning`, `sync_complete`, `error`. |
 
 ---
 
@@ -152,27 +180,11 @@ npm run test:load               # Runs 50-client WS load & reconnect recovery te
 
 ---
 
-## Verified Finalization Results
-
-- **`npm test`:** **44 / 44 passed** (includes `tests/env.test.ts` for production `JWT_SECRET` fail-fast, `tests/phase5-breaker.test.ts` for `429` circuit breaker & fail-closed moderation, and `tests/phase5-recovery.test.ts` for Windows A/B/C recovery, `bulkWrite` order, extras/incomplete/all-out/chase/abandoned over guards, idempotency, and shared quota cooldown).
-- **`npm run lint` (`tsc --noEmit`):** **Passed** (note: `tsconfig.json` does not enable `"strict": true`).
-- **`npm run build` (`vite build`):** **Passed** (bundle scan found zero secret values/keys).
-- **`npm audit`:** **0 vulnerabilities**.
-- **Safe read-only contract & security suite (`phase3-contract`, `phase4-contract`, `security`):** **10 / 10 passed**.
-- **`npm run test:load`:** **1 / 1 passed** (`50` clients, `250` deliveries, `p50=3ms`, `p95=4ms`, `p99=4ms`, `max=4ms`, `0` missed, `0` dupes, `0` errors, `10/10` reconnects).
-- **Skipped for DB safety:** `tests/phase1-contract.test.ts` and `tests/phase2-contract.test.ts` (write synthetic rows to shared demo DB without cleanup).
-- **Live Render & Vercel probes:**
-  - `GET https://krikbuzz-live-gamma-ten.vercel.app/` → HTTP/2 `200` (HSTS enabled).
-  - `GET https://krikbuzz-live-aa9x.onrender.com/api/health` → HTTP/2 `200 {"status":"ok"}` (after ~15s free-tier cold start).
-  - `GET https://krikbuzz-live-aa9x.onrender.com/api/system/status` → `db: "connected"`, `indexesReady: true`, `replicaSetReady: true`, `simLoopRunning: true`, all 4 config flags `true`.
-  - CORS preflight allows `https://krikbuzz-live-gamma-ten.vercel.app` and omits `Access-Control-Allow-Origin` for `https://evil.example.com`.
-
----
-
 ## Known Limitations
 
+- **Cross-Process `chat_deleted` Broadcast:** MongoDB Change Stream delete events expose `documentKey._id` rather than the application UUID `id`. As a result, `chat_deleted` broadcasts immediately on the instance handling the deletion; connected clients on other instances see the removal on REST refresh or reconnect. Committed `balls`, `commentary`, `chat`, and `over_scored` events sync cross-process via Change Streams with bounded polling fallback.
 - **Gemini Free Tier Quota:** Free Tier keys have strict per-model request quotas. When exhausted, commentary serves labeled deterministic `fallback` lines, Ask/Recap/Summary short-circuit quickly via the shared cooldown to deterministic grounded answers, and chat moderation uses its bounded local fallback (strictly failing closed with `503 held: true` for ambiguous messages or when fallback is disabled). Upgrade `GEMINI_API_KEY` tier for continuous live AI commentary and moderation.
 - **Render Cold Starts:** Free-tier Render instances spin down after inactivity; first request after sleep may briefly return `502` until the server finishes booting (~15s).
+- **In-Memory Rate Limiters, Caches & Breakers:** Per-IP/user rate limits, AI commentary caches, and circuit breakers live in process memory. While live event fan-out now works across multiple instances via MongoDB Change Streams + polling fallback, introducing Redis would be warranted for shared rate limiting, distributed caches, and ultra-high-fanout pub/sub.
 - **MongoDB Atlas Egress IP:** Replace any temporary `0.0.0.0/0` Atlas Network Access rule with fixed egress IP(s) if moving to a static-IP production host.
-- **Single-Instance State:** Rate limiters, caches, single-writer queues, and circuit breakers are in-memory per process. Horizontal scaling across multiple instances requires Redis (deferred G1).
-- **No Automated Cleanup in Write Contract Tests:** `phase1-contract` and `phase2-contract` leave synthetic users/predictions in the target database (visible as `"P2 Tester"` entries on the shared demo leaderboard).
+- **No Automated Cleanup in Write Contract Tests:** `phase1-contract` and `phase2-contract` leave synthetic users/predictions in the target database. Never run them against the shared demo or production DB.

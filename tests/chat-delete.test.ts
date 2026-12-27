@@ -19,8 +19,10 @@ import {
 
 function makeInMemoryChatStore(
   initial: Array<{ id: string; matchId: string; userId: string; text: string }>,
+  options?: { failTombstone?: boolean },
 ) {
   const rows = [...initial];
+  const tombstones: Array<{ id: string; matchId: string; deletedAt: string }> = [];
   const deleteCalls: Array<{ id: string; matchId: string }> = [];
   const collections: MinimalChatDeleteCollections = {
     chatMessages: {
@@ -34,8 +36,32 @@ function makeInMemoryChatStore(
         return { deletedCount: 1 };
       },
     },
+    chatDeletions: {
+      insertOne: async (doc) => {
+        if (options?.failTombstone) {
+          throw new Error('Tombstone insert failed');
+        }
+        tombstones.push(doc);
+        return { insertedId: doc.id };
+      },
+    },
   };
-  return { rows, deleteCalls, collections };
+
+  async function runInTransaction<T>(fn: (session: undefined) => Promise<T>): Promise<T> {
+    const rowsSnap = [...rows];
+    const tombSnap = [...tombstones];
+    try {
+      return await fn(undefined);
+    } catch (err) {
+      rows.length = 0;
+      rows.push(...rowsSnap);
+      tombstones.length = 0;
+      tombstones.push(...tombSnap);
+      throw err;
+    }
+  }
+
+  return { rows, tombstones, deleteCalls, collections, runInTransaction };
 }
 
 function waitForWsMessage(
@@ -87,20 +113,52 @@ describe('Admin-only chat message deletion', () => {
       matchId: 'demo',
       messageId: msgId2,
       collections: store.collections,
+      runInTransaction: store.runInTransaction,
       onBroadcast: (ev) => {
-        // Confirm DB deletion already occurred before broadcast fires.
+        // Confirm DB deletion and tombstone commit already occurred before broadcast fires.
         assert.equal(store.rows.some((r) => r.id === msgId2), false);
+        assert.equal(store.tombstones.length, 1);
         events.push(ev);
       },
     });
 
     assert.deepEqual(result, { deleted: true, id: msgId2, matchId: 'demo' });
     assert.deepEqual(store.deleteCalls, [{ id: msgId2, matchId: 'demo' }]);
+    assert.equal(store.tombstones.length, 1);
+    assert.equal(store.tombstones[0].id, msgId2);
+    assert.equal(store.tombstones[0].matchId, 'demo');
     assert.deepEqual(
       store.rows.map((r) => r.id),
       [msgId1, otherMatchMsgId],
     );
     assert.deepEqual(events, [{ id: msgId2, matchId: 'demo' }]);
+  });
+
+  it('rolls back chat deletion safely without broadcasting when tombstone insertion fails', async () => {
+    const store = makeInMemoryChatStore(
+      [
+        { id: msgId1, matchId: 'demo', userId: 'fan-1', text: 'Keep me' },
+        { id: msgId2, matchId: 'demo', userId: 'fan-2', text: 'Fail tombstone delete' },
+      ],
+      { failTombstone: true },
+    );
+    let broadcastCalls = 0;
+
+    await assert.rejects(
+      deleteChatMessage({
+        matchId: 'demo',
+        messageId: msgId2,
+        collections: store.collections,
+        runInTransaction: store.runInTransaction,
+        onBroadcast: () => { broadcastCalls += 1; },
+      }),
+      /Tombstone insert failed/,
+    );
+
+    // Transaction rollback preserved both chat messages and emitted no tombstone/broadcast.
+    assert.deepEqual(store.rows.map((r) => r.id), [msgId1, msgId2]);
+    assert.equal(store.tombstones.length, 0);
+    assert.equal(broadcastCalls, 0);
   });
 
   it('rejects invalid IDs with 400 and missing/cross-match messages with 404 without broadcasting', async () => {
@@ -131,6 +189,7 @@ describe('Admin-only chat message deletion', () => {
       (err: unknown) => err instanceof ChatError && err.status === 404,
     );
     assert.equal(store.rows.length, 1);
+    assert.equal(store.tombstones.length, 0);
     assert.equal(broadcastCalls, 0);
   });
 

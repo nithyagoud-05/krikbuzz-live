@@ -13,9 +13,15 @@ import {
   startDemoSimulator,
   stopDemoSimulator,
 } from './server/engine.ts';
+import { startCrossProcessSync, stopCrossProcessSync } from './server/cross-process-sync.ts';
 import { env } from './server/env.ts';
 import { createApiRouter } from './server/routes.ts';
-import { attachWebSocketGateway, closeWebSocketGateway } from './server/ws.ts';
+import {
+  attachWebSocketGateway,
+  broadcastToMatch,
+  closeWebSocketGateway,
+  setLocalBallWatermarkHook,
+} from './server/ws.ts';
 
 function isAllowedOrigin(origin: string | undefined, host: string | undefined): boolean {
   if (!origin) return true; // Same-origin or non-browser client
@@ -115,6 +121,8 @@ async function bootstrap(): Promise<void> {
     await ensureAdminAccount();
     await ensureDemoMatch();
     await recoverUnscoredMatchOvers(DEMO_MATCH_ID);
+    const sync = startCrossProcessSync(broadcastToMatch);
+    setLocalBallWatermarkHook((matchId, seq) => sync.notifyLocalBall(matchId, seq));
     startDemoSimulator();
   });
 
@@ -124,6 +132,7 @@ async function bootstrap(): Promise<void> {
     shuttingDown = true;
     console.log(`[server] Received ${signal}, shutting down gracefully...`);
     stopDemoSimulator();
+    await stopCrossProcessSync();
     await releaseDemoSimulatorLease();
     await closeWebSocketGateway();
     await new Promise<void>((resolve) => server.close(() => resolve()));

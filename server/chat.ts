@@ -7,7 +7,9 @@ import {
   MAX_CHAT_MESSAGE_LENGTH,
   resetDuplicateSpamHistory,
 } from './chat-moderation.ts';
-import { getCollections } from './db.ts';
+import type { ClientSession } from 'mongodb';
+import { getCollections, getDbStatus, withTransaction } from './db.ts';
+import type { ChatDeletionDoc } from './db.ts';
 import { env } from './env.ts';
 import { isRateLimitError, parseRetryAfterMs } from './gemini.ts';
 
@@ -559,34 +561,76 @@ export function isValidChatMessageId(raw: unknown): raw is string {
 
 export interface MinimalChatDeleteCollections {
   chatMessages: {
-    deleteOne: (filter: { id: string; matchId: string }) => Promise<{ deletedCount: number }>;
+    deleteOne: (
+      filter: { id: string; matchId: string },
+      options?: { session?: ClientSession },
+    ) => Promise<{ deletedCount: number }>;
+  };
+  chatDeletions: {
+    insertOne: (
+      doc: ChatDeletionDoc,
+      options?: { session?: ClientSession },
+    ) => Promise<unknown>;
   };
 }
 
 /**
- * Deletes a single chat message scoped strictly to (id, matchId) and broadcasts
- * removal to connected clients. Callers MUST enforce server-side admin RBAC first.
+ * Deletes a single chat message scoped strictly to (id, matchId) and persists a
+ * `chatDeletions` tombstone atomically inside a MongoDB transaction (so all
+ * server instances propagate `chat_deleted` identically via Change Streams or
+ * polling fallback). Broadcasts strictly AFTER commit.
+ * Callers MUST enforce server-side admin RBAC first.
  */
 export async function deleteChatMessage(input: {
   matchId: string;
   messageId: string;
+  now?: number;
   onBroadcast?: (event: { id: string; matchId: string }) => void;
   collections?: MinimalChatDeleteCollections;
+  runInTransaction?: <T>(fn: (session: ClientSession | undefined) => Promise<T>) => Promise<T>;
 }): Promise<{ deleted: true; id: string; matchId: string }> {
   const messageId = input.messageId.trim();
   if (!isValidChatMessageId(messageId)) {
     throw new ChatError(400, 'Invalid chat message ID.');
   }
 
-  const { chatMessages } = input.collections ?? getCollections();
-  const res = await chatMessages.deleteOne({ id: messageId, matchId: input.matchId });
-  if (!res || res.deletedCount === 0) {
-    throw new ChatError(404, 'Chat message not found.');
+  const useLiveDb = !input.collections;
+  if (useLiveDb && !input.runInTransaction && !getDbStatus().replicaSetReady) {
+    throw new ChatError(
+      503,
+      'Atomic chat deletion is unavailable because database transactions are not supported on this deployment.',
+    );
   }
+
+  const { chatMessages, chatDeletions } = input.collections ?? getCollections();
+  const deletedAt = new Date(input.now ?? Date.now()).toISOString();
+
+  const execute = async (session?: ClientSession): Promise<{ deleted: true; id: string; matchId: string }> => {
+    const opts = session ? { session } : undefined;
+    const res = await chatMessages.deleteOne({ id: messageId, matchId: input.matchId }, opts);
+    if (!res || res.deletedCount === 0) {
+      throw new ChatError(404, 'Chat message not found.');
+    }
+    await chatDeletions.insertOne(
+      {
+        id: messageId,
+        matchId: input.matchId,
+        deletedAt,
+      },
+      opts,
+    );
+    return { deleted: true, id: messageId, matchId: input.matchId };
+  };
+
+  const result = input.runInTransaction
+    ? await input.runInTransaction((session) => execute(session))
+    : useLiveDb
+      ? await withTransaction((session) => execute(session))
+      : await execute();
 
   if (input.onBroadcast) {
     input.onBroadcast({ id: messageId, matchId: input.matchId });
   }
 
-  return { deleted: true, id: messageId, matchId: input.matchId };
+  return result;
 }

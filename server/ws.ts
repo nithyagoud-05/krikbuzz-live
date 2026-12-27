@@ -3,6 +3,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { BallDoc, WsServerMessage } from '../shared/cricket.ts';
 import { getCollections, isDbReady } from './db.ts';
 import { onCommentaryPublished } from './commentary.ts';
+import { createBoundedSeenSet, getWsEventDedupKey } from './cross-process-sync.ts';
 import { getEarliestRetainedSeq, onBallPublished, onOverScored } from './engine.ts';
 
 const MAX_BUFFERED_BYTES = 512 * 1024;
@@ -41,11 +42,36 @@ interface ClientState {
 
 const rooms = new Map<string, Set<ClientState>>();
 const connectionsByIp = new Map<string, number>();
+const seenEventsByType: Record<
+  'ball' | 'over_scored' | 'chat_deleted' | 'commentary' | 'chat',
+  ReturnType<typeof createBoundedSeenSet>
+> = {
+  ball: createBoundedSeenSet(2000),
+  over_scored: createBoundedSeenSet(500),
+  chat_deleted: createBoundedSeenSet(1000),
+  commentary: createBoundedSeenSet(2000),
+  chat: createBoundedSeenSet(2000),
+};
 let wss: WebSocketServer | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let unsubscribeEngine: (() => void) | null = null;
 let unsubscribeOverScored: (() => void) | null = null;
 let unsubscribeCommentary: (() => void) | null = null;
+let onLocalBallHook: ((matchId: string, seq: number) => void) | null = null;
+
+function clearAllSeenEvents(): void {
+  for (const set of Object.values(seenEventsByType)) {
+    set.clear();
+  }
+}
+
+export function setLocalBallWatermarkHook(hook: ((matchId: string, seq: number) => void) | null): void {
+  onLocalBallHook = hook;
+}
+
+export function resetWsDedupeForTests(): void {
+  clearAllSeenEvents();
+}
 
 function addClientToRoom(client: ClientState): void {
   let room = rooms.get(client.matchId);
@@ -115,6 +141,16 @@ function toBallMessage(ball: BallDoc): WsServerMessage {
 }
 
 export function broadcastToMatch(matchId: string, msg: WsServerMessage): void {
+  const dedupKey = getWsEventDedupKey(msg);
+  if (dedupKey) {
+    const classSet = seenEventsByType[msg.type as keyof typeof seenEventsByType];
+    if (classSet && !classSet.markIfNew(dedupKey)) {
+      return;
+    }
+  }
+  if (msg.type === 'ball' && onLocalBallHook) {
+    onLocalBallHook(matchId, msg.seq);
+  }
   const room = rooms.get(matchId);
   if (!room) return;
 
@@ -425,4 +461,6 @@ export async function closeWebSocketGateway(): Promise<void> {
     wss = null;
   }
   rooms.clear();
+  clearAllSeenEvents();
+  onLocalBallHook = null;
 }

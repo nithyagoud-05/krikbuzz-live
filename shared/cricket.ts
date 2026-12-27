@@ -199,6 +199,7 @@ export type AskIntent =
   | 'extras_summary'
   | 'boundaries_count'
   | 'required_rate'
+  | 'strike_rate'
   | 'player_stats'
   | 'unsupported';
 
