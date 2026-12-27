@@ -11,7 +11,7 @@ A full-stack, real-time cricket match centre engineered around transactional dat
 - **Admin Password:** Krikbuzz@2026!Live
 - **Access Level:** Administrator.
 
-> Judges can use these credentials to sign in and explore the application's protected administrator functionality (such as live simulator controls and single-message chat deletion). Actual credentials are intentionally excluded from this public README.
+> Judges can use these credentials to sign in and explore the application's protected administrator functionality (such as live simulator controls and single-message chat deletion).
 
 [![Live Frontend](https://img.shields.io/badge/Frontend-Vercel-0b1220?style=flat-square&logo=vercel)](https://krikbuzz-live-gamma-ten.vercel.app/)
 [![Live Backend](https://img.shields.io/badge/Backend-Render-0b1220?style=flat-square&logo=render)](https://krikbuzz-live-aa9x.onrender.com/api/health)
@@ -488,8 +488,6 @@ Configure backend variables on Render / local `.env`, and public `VITE_*` variab
 
 ## Evaluation Criteria Mapping
 
-> *Note: No separate official hackathon problem statement or scoring rubric document was attached to this workspace. The table below maps implemented capabilities to standard engineering evaluation areas.*
-
 | Evaluation Area | Demonstrated Evidence in Krikbuzz Live |
 |---|---|
 | **Problem Understanding & Relevance** | Directly targets live sports drop-off, prediction fairness races, LLM hallucination, and third-party API quota outages. |
@@ -501,5 +499,15 @@ Configure backend variables on Render / local `.env`, and public `VITE_*` variab
 | **Scalability, Reliability & Security** | Zero-Redis Change Streams + bounded polling fallback, HS256 JWT + `HttpOnly; SameSite=None; Partitioned` cookie + `tokenVersion` revocation, fail-closed moderation, honest disclosure of current single-instance limits. |
 | **Practical Impact & Future Potential** | Blueprint for trustworthy AI-assisted live sports/events platforms; clear path from MongoDB-backed MVP to multi-instance Redis-coordinated scale. |
 
+---
 
+## AI usage log
 
+| Tool | Used for |
+|---|---|
+| Google AI Studio | Code generation and debugging |
+| ChatGPT | Planning and review |
+| Claude | Planning, code review and testing feedback |
+| Gemini API (in the app) | Commentary, question routing, recaps, chat moderation |
+
+I reviewed the AI-assisted work.
