@@ -123,13 +123,13 @@ export interface GeminiJsonCallOptions {
   timeoutMs?: number;
   maxRetries?: number;
   bypassQuotaCooldown?: boolean;
-  onLateRateLimit?: () => void;
+  onLateRateLimit?: (retryAfterMs: number | null) => void;
   rawInvoker?: (args: { systemInstruction: string; input: string; schema: Record<string, unknown> }) => Promise<string | undefined>;
 }
 
 export type GeminiJsonResult<T> =
   | { ok: true; data: T; attempts: number }
-  | { ok: false; error: string; attempts: number; rateLimited?: boolean };
+  | { ok: false; error: string; attempts: number; rateLimited?: boolean; retryAfterMs?: number | null };
 
 export function isRateLimitError(err: unknown): boolean {
   if (typeof err === 'object' && err !== null) {
@@ -209,10 +209,11 @@ export async function callGeminiJson<T>(
       // Catch late SDK rejections after Promise.race timeout (and surface late 429s to circuit breaker).
       invokePromise.catch((lateErr) => {
         if (settled && isRateLimitError(lateErr)) {
+          const retryAfterMs = parseRetryAfterMs(lateErr);
           if (!options.rawInvoker && !options.bypassQuotaCooldown) {
-            recordGeminiQuotaHit(Date.now(), parseRetryAfterMs(lateErr));
+            recordGeminiQuotaHit(Date.now(), retryAfterMs);
           }
-          options.onLateRateLimit?.();
+          options.onLateRateLimit?.(retryAfterMs);
         }
       });
       const text = await Promise.race([
@@ -245,10 +246,11 @@ export async function callGeminiJson<T>(
       lastError = sanitizeErrorLabel(err);
       // Never retry on 429/quota errors — immediately surface so callers can open circuit breakers.
       if (lastRateLimited) {
+        const retryAfterMs = parseRetryAfterMs(err);
         if (!options.rawInvoker && !options.bypassQuotaCooldown) {
-          recordGeminiQuotaHit(Date.now(), parseRetryAfterMs(err));
+          recordGeminiQuotaHit(Date.now(), retryAfterMs);
         }
-        return { ok: false, error: lastError, attempts: attempt, rateLimited: true };
+        return { ok: false, error: lastError, attempts: attempt, rateLimited: true, retryAfterMs };
       }
       if (attempt <= maxRetries) {
         const delayMs = 200 * 2 ** (attempt - 1);

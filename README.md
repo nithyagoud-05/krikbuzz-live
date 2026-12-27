@@ -42,7 +42,7 @@ MongoDB Atlas (mongodb driver) ◄────── Match Engine (server/engine
                                        Gemini Interactions API (GEMINI_MODEL / gemini-3.5-flash-lite)
 ```
 
-> **Note:** Cross-process live event fan-out (`balls`, `commentary`, `chat`, `over_scored`) runs over MongoDB Change Streams with automatic bounded polling fallback and deduplication — no Redis or paid broker is required. Rate limiters, caches, and circuit breakers remain in-process per Node.js instance.
+> **Note:** Cross-process live event fan-out (`balls`, `commentary`, `chat`, `chat_deleted`, `over_scored`) runs over MongoDB Change Streams with automatic bounded polling fallback and deduplication — no Redis or paid broker is required. Rate limiters, caches, and circuit breakers remain in-process per Node.js instance.
 
 ---
 
@@ -53,7 +53,7 @@ MongoDB Atlas (mongodb driver) ◄────── Match Engine (server/engine
 | **Scoring, Lease & Live Feed** | Pure cricket scoring engine (`shared/cricket.ts`), single-leader MongoDB simulator with atomic lease + monotonically increasing fencing token (`server/lease.ts`), transactional ball writes, plain `/ws` gateway with reconnect replay (`since=seq`, capped at `1000` deliveries per query with `gap_warning` / `truncated`), and cross-process event distribution via MongoDB Change Streams with bounded polling fallback (`server/cross-process-sync.ts`). |
 | **Predictions & Leaderboard** | Atomic over-run predictions (`0-5`, `6-10`, `11+`), transactional over lock before first delivery (including wides & no-balls), `bulkWrite`-first prediction scoring (`10` exact / `3` adjacent / `0` miss) before marking `overs.status = 'scored'`, pure completion guard (`isOverCompleteForScoring`), idempotent recovery (`recoverUnscoredOvers`), and public leaderboard with exact-ID exclusion of the 7 verified legacy `"P2 Tester"` synthetic accounts (`server/test-accounts.ts`). |
 | **Fan Chat & Moderation** | Authenticated chat (`5 msgs / 10s / user`), deterministic abuse filter (`422`), Gemini moderation with an independent circuit breaker and bounded deterministic fallback (strictly failing closed with `503 held: true` for ambiguous content or outage), and DB-verified **admin-only single-message chat deletion** (`DELETE /api/matches/:id/chat/:messageId`). |
-| **Grounded AI & Strike-Rate Q&A** | Async non-blocking ball commentary queue (`ai_generated`, `ai_cached`, `fallback` badges; cache keys namespaced by `GEMINI_MODEL`), **Ask the Match** (intent-enum router + deterministic stats including grounded **`strike_rate`** answers for highest/best, top batter, individual player, and two-player comparisons + verified `evidenceSeqs` + prompt-injection pre-guard), **Catch Me Up** recap (`maxRetries: 0`), and **Innings Summary** (60s model-namespaced cache, `maxRetries: 0`). |
+| **Grounded AI & Strike-Rate Q&A** | Async non-blocking ball commentary queue (`ai_generated`, `ai_cached`, `fallback` badges; cache keys namespaced by `GEMINI_MODEL`; **process-local** `>= 10s` pacing for uncached calls while honoring provider `Retry-After` hints — does **not** skip based on local viewer count so viewers on other instances always receive commentary), **Ask the Match** (deterministic-first intent router with Gemini assisting only on unrecognized phrasing + team/innings-scoped queries, historical **`score_after_over`** reconstruction with explicit all-out-before-boundary messaging, and grounded **`strike_rate`** answers + verified `evidenceSeqs` + prompt-injection pre-guard), **Catch Me Up** recap (`maxRetries: 0`), and **Innings Summary** (60s model-namespaced cache, `maxRetries: 0`). |
 | **Split-Origin Hosting** | `src/lib/api.ts` reads `VITE_API_URL` and `VITE_WS_URL` with same-origin fallback for local dev/preview. `vercel.json` serves SPA routes while letting missing `/assets/*`, static file extensions, and `/api/*` return `404`, and attaches baseline security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`). `.node-version` pins Node `22`. |
 
 ---
@@ -72,13 +72,15 @@ MongoDB Atlas (mongodb driver) ◄────── Match Engine (server/engine
 4. **Predictions:** Sign up or log in as a fan, choose the upcoming open over bucket (`0-5`, `6-10`, or `11+`), and submit a prediction before the first delivery locks the over. Once the over completes, points score automatically (`10` exact / `3` adjacent / `0` miss).
 5. **Leaderboard:** Open the Leaderboard tab to verify ranked standings (`points DESC, exactHits DESC, userId ASC`). Legacy synthetic `"P2 Tester"` accounts are excluded from public display by exact ID match.
 6. **Moderated Fan Chat:** Post a normal cricket message (accepted and broadcast). Try an abusive message (blocked with `422`). If signed in as an admin via backend env config, use the single-message delete control to remove a message (`DELETE /api/matches/:id/chat/:messageId`).
-7. **Ask the Match (including Strike Rate):** Try grounded queries:
+7. **Ask the Match (including Team Filtering, Historical Overs & Strike Rate):** Try grounded queries:
+   - `"Who scored the most runs for Bengaluru Blasters?"`
+   - `"What was the score after 2 overs?"`
    - `"Who has the highest strike rate?"`
    - `"What is the top batter's strike rate?"`
    - `"What is A. Sharma's strike rate?"`
    - `"Compare the strike rates of A. Sharma and R. Kulkarni"`
    - `"What was Virat Kohli's strike rate in the 2023 IPL?"` (verifies safe out-of-scope refusal)
-   Each grounded answer returns deterministic stats and matching `evidenceSeqs`.
+   Each grounded answer returns deterministic stats and matching `evidenceSeqs`, refusing honestly when a team has not batted yet, a requested over is incomplete, or the query is out of scope.
 8. **Catch Me Up:** Use **Catch Me Up** to generate a recap of missed balls and turning points since your last seen sequence number.
 
 ---
@@ -148,7 +150,7 @@ npm run test:load               # Runs 50-client WS load & reconnect recovery te
 | Endpoint | Auth | Notes |
 |---|---|---|
 | `GET /api/health` | Public | Returns `{ "status": "ok" }`. |
-| `GET /api/system/status` | Public | Non-secret operational state (`db`, `indexesReady`, `replicaSetReady`, `configured` booleans, `commentaryQueue`). |
+| `GET /api/system/status` | Public | Non-secret operational state (`db`, `indexesReady`, `replicaSetReady`, `simulatorLeader`, `crossProcessSync`, `configured` booleans, `commentaryQueue` with `pacingScope: "process_local"`, `moderation`). |
 | `POST /api/auth/signup` | Public | Rate-limited (`10 / 15m / IP`). Always creates `role: "fan"`. |
 | `POST /api/auth/login` | Public | Rate-limited (`10 / 15m / IP+email`). Uses dummy bcrypt compare when email is absent. |
 | `GET /api/auth/me` | Bearer | Returns current user (never password hash). |
@@ -161,9 +163,9 @@ npm run test:load               # Runs 50-client WS load & reconnect recovery te
 | `GET /api/matches/:id/leaderboard` | Public | Ranked standings (`points DESC, exactHits DESC, userId ASC`). Exposes only `userId`, `name`, `points`, `exactHits`, `scoredCount`, `rank`. |
 | `GET /api/matches/:id/chat?limit=50` | Public | Recent accepted fan chat messages. |
 | `POST /api/matches/:id/chat` | Bearer | Rate-limited (`5 / 10s / user`). Moderated before save/broadcast (`422` reject, `503` held). |
-| `DELETE /api/matches/:id/chat/:messageId` | Admin | Deletes a single chat message (DB-verified admin role). Broadcasts `chat_deleted` on the owning instance. |
+| `DELETE /api/matches/:id/chat/:messageId` | Admin | Atomically deletes a single chat message and writes a `chatDeletions` tombstone (DB-verified admin role). Broadcasts `chat_deleted` locally and propagates cross-process to all connected instances via Change Streams with polling fallback. |
 | `GET /api/matches/:id/commentary` | Public | Recent ball commentary items with `source` (`ai_generated`, `ai_cached`, `fallback`). |
-| `POST /api/matches/:id/ask` | Public | Rate-limited (`12 / min / IP`). Intent-enum router (including `strike_rate`) + deterministic computation + `evidenceSeqs`. |
+| `POST /api/matches/:id/ask` | Public | Rate-limited (`12 / min / IP`). Deterministic-first intent router (Gemini only assists unrecognized phrasing; supports `score_after_over`, team/innings filters, and `strike_rate`) + deterministic computation + `evidenceSeqs`. |
 | `GET /api/matches/:id/recap?since=seq&runId=...` | Public | Rate-limited (`20 / min / IP`). Catch Me Up summary & turning points. |
 | `GET /api/matches/:id/summary?innings=1\|2` | Public | Rate-limited (`20 / min / IP`). Innings summary (60s model-namespaced AI cache). |
 | `WS /ws?matchId=...&since=seq` | Public (read-only) | Broadcasts `connected`, `ball`, `commentary`, `chat`, `chat_deleted`, `over_scored`, `gap_warning`, `sync_complete`, `error`. |
@@ -182,9 +184,9 @@ npm run test:load               # Runs 50-client WS load & reconnect recovery te
 
 ## Known Limitations
 
-- **Cross-Process `chat_deleted` Broadcast:** MongoDB Change Stream delete events expose `documentKey._id` rather than the application UUID `id`. As a result, `chat_deleted` broadcasts immediately on the instance handling the deletion; connected clients on other instances see the removal on REST refresh or reconnect. Committed `balls`, `commentary`, `chat`, and `over_scored` events sync cross-process via Change Streams with bounded polling fallback.
-- **Gemini Free Tier Quota:** Free Tier keys have strict per-model request quotas. When exhausted, commentary serves labeled deterministic `fallback` lines, Ask/Recap/Summary short-circuit quickly via the shared cooldown to deterministic grounded answers, and chat moderation uses its bounded local fallback (strictly failing closed with `503 held: true` for ambiguous messages or when fallback is disabled). Upgrade `GEMINI_API_KEY` tier for continuous live AI commentary and moderation.
+- **`chatDeletions` Tombstone Retention:** Admin chat deletions record a small tombstone document in `chatDeletions` so `chat_deleted` propagates reliably across all server instances via Change Streams and bounded polling fallback (with deduplication in `server/ws.ts`). The collection does not currently have a TTL index, which keeps auditability intact while growing only by one tiny record per admin deletion.
+- **Gemini Free Tier Quota & Process-Local Pacing:** Free Tier keys have strict per-model request quotas. Commentary enforces a **process-local** `>= 10s` pacing cooldown per Node.js instance (`pacingScope: "process_local"` on `GET /api/system/status`) and honors provider `Retry-After` hints on `429`. Because pacing is process-local rather than deployment-wide, overlapping processes during leader failover or rolling restarts could temporarily issue calls independently. Zero-viewer skipping is intentionally NOT enabled so viewers connected to other instances never lose AI commentary. When quota is exhausted, commentary serves labeled deterministic `fallback` lines (cache hits continue serving `ai_cached`), Ask/Recap/Summary short-circuit quickly via the shared cooldown to deterministic grounded answers, and chat moderation uses its independent circuit breaker and bounded local fallback (strictly failing closed with `503 held: true` for ambiguous messages or when fallback is disabled). Upgrade `GEMINI_API_KEY` tier for continuous live AI commentary and moderation.
 - **Render Cold Starts:** Free-tier Render instances spin down after inactivity; first request after sleep may briefly return `502` until the server finishes booting (~15s).
-- **In-Memory Rate Limiters, Caches & Breakers:** Per-IP/user rate limits, AI commentary caches, and circuit breakers live in process memory. While live event fan-out now works across multiple instances via MongoDB Change Streams + polling fallback, introducing Redis would be warranted for shared rate limiting, distributed caches, and ultra-high-fanout pub/sub.
+- **In-Memory Rate Limiters, Caches & Breakers:** Per-IP/user rate limits, AI commentary caches, commentary pacing, and circuit breakers live in process memory. While live event fan-out now works across multiple instances via MongoDB Change Streams + polling fallback, introducing Redis would be warranted for shared rate limiting, global pacing, distributed caches, and ultra-high-fanout pub/sub.
 - **MongoDB Atlas Egress IP:** Replace any temporary `0.0.0.0/0` Atlas Network Access rule with fixed egress IP(s) if moving to a static-IP production host.
 - **No Automated Cleanup in Write Contract Tests:** `phase1-contract` and `phase2-contract` leave synthetic users/predictions in the target database. Never run them against the shared demo or production DB.
