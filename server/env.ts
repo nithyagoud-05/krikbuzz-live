@@ -5,6 +5,37 @@ dotenv.config();
 
 export const MIN_PROD_JWT_SECRET_LENGTH = 32;
 export const MIN_DEV_JWT_SECRET_LENGTH = 16;
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+export type GeminiKeySource = 'TEST_GEMINI_API_KEY' | 'GEMINI_API_KEY' | 'none';
+
+export function resolveGeminiModel(rawModel: string | undefined): string {
+  const trimmed = rawModel?.trim() ?? '';
+  return trimmed || DEFAULT_GEMINI_MODEL;
+}
+
+/**
+ * Uses TEST_GEMINI_API_KEY when explicitly configured in non-production runtimes
+ * (such as the isolated AI Studio preview); otherwise falls back to GEMINI_API_KEY.
+ * Production always uses GEMINI_API_KEY. Never logs or exposes either key value.
+ */
+export function resolveGeminiApiKey(
+  rawTestKey: string | undefined,
+  rawDefaultKey: string | undefined,
+  currentNodeEnv: string,
+): { geminiApiKey: string; geminiKeySource: GeminiKeySource } {
+  const isProduction = currentNodeEnv.trim().toLowerCase() === 'production';
+  const testKey = rawTestKey?.trim() ?? '';
+  const defaultKey = rawDefaultKey?.trim() ?? '';
+
+  if (!isProduction && testKey) {
+    return { geminiApiKey: testKey, geminiKeySource: 'TEST_GEMINI_API_KEY' };
+  }
+  if (defaultKey) {
+    return { geminiApiKey: defaultKey, geminiKeySource: 'GEMINI_API_KEY' };
+  }
+  return { geminiApiKey: '', geminiKeySource: 'none' };
+}
 
 export function resolveJwtSecret(
   rawSecret: string | undefined,
@@ -46,6 +77,11 @@ export function resolveJwtSecret(
 
 const nodeEnv = process.env.NODE_ENV?.trim() || 'development';
 const { jwtSecret, jwtConfigured } = resolveJwtSecret(process.env.JWT_SECRET, nodeEnv);
+const { geminiApiKey, geminiKeySource } = resolveGeminiApiKey(
+  process.env.TEST_GEMINI_API_KEY,
+  process.env.GEMINI_API_KEY,
+  nodeEnv,
+);
 
 const rawSimInterval = Number(process.env.SIM_INTERVAL_MS);
 const simIntervalMs = Number.isFinite(rawSimInterval) && rawSimInterval >= 500 && rawSimInterval <= 3000
@@ -99,7 +135,9 @@ export const env = {
   corsOrigins,
   adminEmail: process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? '',
   adminPassword: process.env.ADMIN_PASSWORD ?? '',
-  geminiApiKey: process.env.GEMINI_API_KEY?.trim() ?? '',
+  geminiApiKey,
+  geminiKeySource,
+  geminiModel: resolveGeminiModel(process.env.GEMINI_MODEL),
   moderationMode,
   aiMode,
   aiCommentaryCache,

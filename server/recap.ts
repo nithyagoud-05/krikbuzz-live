@@ -8,6 +8,7 @@ import type {
 import { buildScorecard, findTurningPoints } from '../shared/cricket.ts';
 import { getCollections } from './db.ts';
 import { getEarliestRetainedSeq } from './engine.ts';
+import { env } from './env.ts';
 import { callGeminiJson } from './gemini.ts';
 
 const SUMMARY_CACHE_TTL_MS = 60_000;
@@ -258,7 +259,7 @@ export async function generateInningsSummary(
   const sc = buildScorecard(runBalls, match.teams, match.maxOvers, match.wicketsLimit);
   const inn = sc.innings[inningsNum - 1];
   const innBalls = runBalls.filter((b) => b.innings === inningsNum);
-  const cacheKey = `${matchId}:${match.simState.runId}:${inningsNum}:${innBalls.length}`;
+  const cacheKey = `${env.geminiModel}:${matchId}:${match.simState.runId}:${inningsNum}:${innBalls.length}`;
   if (!options?.rawInvoker && innBalls.length > 0) {
     const cached = getCachedSummary(cacheKey);
     if (cached) return cached;

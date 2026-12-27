@@ -38,7 +38,7 @@ MongoDB Atlas (mongodb driver) ◄────── Match Engine (server/engine
                                        Commentary Worker (server/commentary.ts)
                                              │
                                              ▼ (server-side only, 429 breaker + shared cooldown)
-                                       Gemini Interactions API (gemini-helium)
+                                       Gemini Interactions API (GEMINI_MODEL / gemini-3.5-flash-lite)
 ```
 
 > **Note:** Redis horizontal scaling (G1) is intentionally deferred; current rate limiters, caches, single-writer queues, and circuit breakers run in-process for a single Node.js instance.
@@ -73,6 +73,7 @@ Copy `.env.example` to `.env` for local development (never commit `.env` or real
 | `ADMIN_EMAIL` | Yes (for admin seed) | Email for bootstrap admin account (`ensureAdminAccount` refuses to auto-promote an existing non-admin user). |
 | `ADMIN_PASSWORD` | Yes (for admin seed) | Password for bootstrap admin account (8+ chars recommended). |
 | `GEMINI_API_KEY` | Yes (for live AI) | Server-side Gemini API key. Never exposed to the frontend. |
+| `GEMINI_MODEL` | No (default `gemini-3.5-flash-lite`) | Centralized Gemini model ID shared by commentary, Ask the Match, Catch Me Up, innings summary, and chat moderation. |
 | `CORS_ORIGIN` | Yes (split-origin) | Comma-separated allowed frontend origins (e.g. `https://krikbuzz-live-gamma-ten.vercel.app`). |
 | `APP_URL` | No | Hosted backend URL automatically trusted by origin checks. |
 | `MODERATION_MODE` | No (`auto`) | `auto` (rules + Gemini), `rules_only`, or `down` (fails closed with HTTP `503`). |
@@ -170,7 +171,7 @@ npm run test:load               # Runs 50-client WS load & reconnect recovery te
 
 ## Known Limitations
 
-- **Gemini Free Tier Quota:** `gemini-helium` Free Tier allows ~`20 req/day`. When exhausted, commentary serves labeled deterministic `fallback` lines, Ask/Recap/Summary short-circuit quickly via the shared cooldown to deterministic grounded answers, and chat moderation fails closed (`503 held: true`) rather than permitting unmoderated messages. Upgrade `GEMINI_API_KEY` tier for continuous live AI commentary and moderation.
+- **Gemini Free Tier Quota:** Free Tier keys have strict per-model request quotas. When exhausted, commentary serves labeled deterministic `fallback` lines, Ask/Recap/Summary short-circuit quickly via the shared cooldown to deterministic grounded answers, and chat moderation uses its bounded local fallback (strictly failing closed with `503 held: true` for ambiguous messages or when fallback is disabled). Upgrade `GEMINI_API_KEY` tier for continuous live AI commentary and moderation.
 - **Render Cold Starts:** Free-tier Render instances spin down after inactivity; first request after sleep may briefly return `502` until the server finishes booting (~15s).
 - **MongoDB Atlas Egress IP:** Replace any temporary `0.0.0.0/0` Atlas Network Access rule with fixed egress IP(s) if moving to a static-IP production host.
 - **Single-Instance State:** Rate limiters, caches, single-writer queues, and circuit breakers are in-memory per process. Horizontal scaling across multiple instances requires Redis (deferred G1).

@@ -152,7 +152,7 @@ function sanitizeErrorLabel(err: unknown): string {
 }
 
 /**
- * Calls Gemini Interactions API (gemini-helium) server-side with strict timeout,
+ * Calls Gemini Interactions API (env.geminiModel) server-side with strict timeout,
  * bounded retry with short backoff, and safe JSON parsing.
  */
 export async function callGeminiJson<T>(
@@ -168,7 +168,7 @@ export async function callGeminiJson<T>(
       throw new Error('AI disabled or API key not configured');
     }
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      model: env.geminiModel,
       system_instruction: args.systemInstruction,
       input: args.input,
       generation_config: { thinking_level: 'minimal' },

@@ -44,7 +44,7 @@ test('isRateLimitError detects 429 status and quota messages; callGeminiJson abo
     maxRetries: 2,
     rawInvoker: async () => {
       callCount += 1;
-      const err = new Error('429 Rate limit exceeded for model gemini-helium') as Error & { status?: number };
+      const err = new Error('429 Rate limit exceeded for model gemini-3.5-flash-lite') as Error & { status?: number };
       err.status = 429;
       throw err;
     },

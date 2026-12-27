@@ -146,11 +146,12 @@ export function commentaryBallKey(ball: Pick<BallDoc, 'matchId' | 'runId' | 'seq
  * Cache key derived strictly from this single ball's players and outcome — NO running totals or seq.
  * Allows safe reuse of AI lines across identical deliveries in the endless simulator.
  */
-export function buildCommentaryCacheKey(ball: BallDoc): string {
+export function buildCommentaryCacheKey(ball: BallDoc, model: string = env.geminiModel): string {
   const wk = ball.wicket
     ? `${ball.wicket.kind}:${ball.wicket.outBatter}:${ball.wicket.fielder ?? ''}`
     : 'none';
   return [
+    model,
     ball.striker,
     ball.nonStriker,
     ball.bowler,
@@ -229,10 +230,11 @@ export async function generateCommentaryForBall(
     lookupDbCache?: (cacheKey: string) => Promise<string | null>;
     breaker?: CommentaryCircuitBreaker;
     now?: () => number;
+    model?: string;
   },
 ): Promise<{ text: string; source: CommentarySource; cacheKey: string }> {
   const useCache = options?.useCache ?? env.aiCommentaryCache;
-  const cacheKey = buildCommentaryCacheKey(ball);
+  const cacheKey = buildCommentaryCacheKey(ball, options?.model ?? env.geminiModel);
   const breaker = options?.breaker ?? defaultBreaker;
   const nowFn = options?.now ?? Date.now;
 
