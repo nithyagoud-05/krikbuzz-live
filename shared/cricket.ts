@@ -196,6 +196,7 @@ export type AskIntent =
   | 'last_wicket'
   | 'last_over'
   | 'over_runs'
+  | 'score_after_over'
   | 'extras_summary'
   | 'boundaries_count'
   | 'required_rate'
@@ -203,11 +204,23 @@ export type AskIntent =
   | 'player_stats'
   | 'unsupported';
 
+export interface AskEvidenceMeta {
+  /** Total number of stored deliveries used to compute the answer. */
+  totalCount: number;
+  /** Number of sequence IDs included in evidenceSeqs. */
+  citedCount: number;
+  /** True when evidenceSeqs is a capped subset of the full delivery history. */
+  truncated: boolean;
+  /** First and last delivery sequence IDs across the complete delivery set used in computation. */
+  range: { firstSeq: number; lastSeq: number } | null;
+}
+
 export interface AskResponse {
   answer: string;
   intent: AskIntent;
   refused: boolean;
   evidenceSeqs: number[];
+  evidence?: AskEvidenceMeta;
   source: 'computed' | 'refused';
   routerSource: 'ai' | 'rules' | 'guard';
 }

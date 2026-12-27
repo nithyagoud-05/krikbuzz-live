@@ -42,6 +42,7 @@ import {
   submitChatMessage,
 } from './chat.ts';
 import { getCommentaryQueueStats, listCommentary } from './commentary.ts';
+import { getCrossProcessSyncStatus } from './cross-process-sync.ts';
 import { createSlidingRateLimiter } from './gemini.ts';
 import {
   getMatchLeaderboard,
@@ -196,6 +197,7 @@ export function createApiRouter(): express.Router {
       aiMode: env.aiMode,
       aiCommentaryCache: env.aiCommentaryCache,
       commentaryQueue: getCommentaryQueueStats(),
+      crossProcessSync: getCrossProcessSyncStatus(),
       moderation: getModerationStatus(),
     });
   });

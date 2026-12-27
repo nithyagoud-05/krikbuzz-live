@@ -8,6 +8,7 @@ const MAX_QUEUE_SIZE = 200;
 const MAX_CACHE_ENTRIES = 500;
 const MAX_COMMENTARY_LEN = 240;
 const MAX_COOLDOWN_MS = 3_600_000;
+export const DEFAULT_COMMENTARY_MIN_INTERVAL_MS = 10_000;
 
 export type CircuitState = 'closed' | 'open' | 'half_open';
 
@@ -58,10 +59,14 @@ export function createCommentaryCircuitBreaker(
       cooldownUntilMs = null;
       probeInFlight = false;
     },
-    recordRateLimit(now = Date.now()): number {
+    recordRateLimit(now = Date.now(), retryAfterHintMs?: number | null): number {
       consecutiveTrips += 1;
       consecutiveFailures = 0;
-      const delayMs = Math.min(maxCooldownMs, baseCooldownMs * 2 ** Math.min(consecutiveTrips - 1, 5));
+      const backoffMs = Math.min(maxCooldownMs, baseCooldownMs * 2 ** Math.min(consecutiveTrips - 1, 5));
+      const delayMs =
+        typeof retryAfterHintMs === 'number' && Number.isFinite(retryAfterHintMs) && retryAfterHintMs > 0
+          ? Math.min(maxCooldownMs, Math.max(retryAfterHintMs, backoffMs))
+          : backoffMs;
       state = 'open';
       cooldownUntilMs = now + delayMs;
       probeInFlight = false;
@@ -120,6 +125,9 @@ const inFlightKeys = new Set<string>();
 const completedKeys = new Set<string>();
 const textCache = new Map<string, string>();
 let workerRunning = false;
+// Process-local pacing state (NOT shared across instances; see pacingScope on getCommentaryQueueStats).
+let lastGeminiAttemptMs = 0;
+let skippedCooldown = 0;
 
 export function onCommentaryPublished(listener: CommentaryListener): () => void {
   commentaryListeners.add(listener);
@@ -231,6 +239,8 @@ export async function generateCommentaryForBall(
     breaker?: CommentaryCircuitBreaker;
     now?: () => number;
     model?: string;
+    minIntervalMs?: number;
+    lastAttemptState?: { ms: number };
   },
 ): Promise<{ text: string; source: CommentarySource; cacheKey: string }> {
   const useCache = options?.useCache ?? env.aiCommentaryCache;
@@ -238,7 +248,7 @@ export async function generateCommentaryForBall(
   const breaker = options?.breaker ?? defaultBreaker;
   const nowFn = options?.now ?? Date.now;
 
-  // Always check cache first so previously generated AI lines keep working even during a 429 cooldown.
+  // Always check cache first so previously generated AI lines keep working during pacing cooldown or 429 cooldown.
   if (useCache) {
     const memHit = textCache.get(cacheKey);
     if (memHit) {
@@ -253,9 +263,23 @@ export async function generateCommentaryForBall(
     }
   }
 
-  const gate = breaker.canAttempt(nowFn());
+  const now = nowFn();
+  const gate = breaker.canAttempt(now);
   if (!gate.allowed) {
     return { text: buildFallbackCommentary(ball), source: 'fallback', cacheKey };
+  }
+
+  // Process-local pacing for uncached background Gemini calls (>= 10s per instance; tests using rawInvoker opt in via minIntervalMs).
+  const minIntervalMs = options?.minIntervalMs ?? (options?.rawInvoker ? 0 : DEFAULT_COMMENTARY_MIN_INTERVAL_MS);
+  const lastAttempt = options?.lastAttemptState ? options.lastAttemptState.ms : lastGeminiAttemptMs;
+  if (minIntervalMs > 0 && lastAttempt > 0 && now - lastAttempt < minIntervalMs) {
+    skippedCooldown += 1;
+    return { text: buildFallbackCommentary(ball), source: 'fallback', cacheKey };
+  }
+  if (options?.lastAttemptState) {
+    options.lastAttemptState.ms = now;
+  } else if (!options?.rawInvoker || minIntervalMs > 0) {
+    lastGeminiAttemptMs = now;
   }
 
   const aiResult = await callGeminiJson<string>({
@@ -286,8 +310,8 @@ export async function generateCommentaryForBall(
     timeoutMs: options?.timeoutMs,
     // Never retry during a cautious half-open probe; background commentary stops immediately on 429.
     maxRetries: gate.isProbe ? 0 : (options?.maxRetries ?? 0),
-    onLateRateLimit: () => {
-      const delayMs = breaker.recordRateLimit(nowFn());
+    onLateRateLimit: (retryAfterMs) => {
+      const delayMs = breaker.recordRateLimit(nowFn(), retryAfterMs);
       console.warn(`[commentary] Late Gemini 429 detected; pausing background commentary for ${Math.round(delayMs / 1000)}s.`);
     },
     rawInvoker: options?.rawInvoker,
@@ -301,7 +325,7 @@ export async function generateCommentaryForBall(
   }
 
   if (aiResult.rateLimited) {
-    const delayMs = breaker.recordRateLimit(nowFn());
+    const delayMs = breaker.recordRateLimit(nowFn(), aiResult.retryAfterMs);
     console.warn(`[commentary] Gemini 429 rate limit hit; pausing background commentary for ${Math.round(delayMs / 1000)}s.`);
   } else {
     const openedForMs = breaker.recordNonRateLimitFailure(nowFn());
@@ -431,11 +455,17 @@ async function drainQueue(): Promise<void> {
 export function getCommentaryQueueStats(): {
   queued: number;
   inFlight: number;
+  pacingScope: 'process_local';
+  minIntervalMs: number;
+  skippedCooldown: number;
   circuitBreaker: CircuitBreakerStatus;
 } {
   return {
     queued: queue.length,
     inFlight: inFlightKeys.size,
+    pacingScope: 'process_local',
+    minIntervalMs: DEFAULT_COMMENTARY_MIN_INTERVAL_MS,
+    skippedCooldown,
     circuitBreaker: defaultBreaker.getStatus(),
   };
 }
@@ -445,6 +475,8 @@ export function resetCommentaryStateForTests(): void {
   inFlightKeys.clear();
   completedKeys.clear();
   textCache.clear();
+  lastGeminiAttemptMs = 0;
+  skippedCooldown = 0;
   defaultBreaker.reset();
 }
 
